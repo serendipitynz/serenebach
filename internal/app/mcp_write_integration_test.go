@@ -324,6 +324,8 @@ type entrySnapshot struct {
 	Slug   string   `json:"slug"`
 	Status string   `json:"status"`
 	Tags   []string `json:"tags"`
+	// CommentMode is the entry's own setting ("default" included).
+	CommentMode string `json:"comment_mode"`
 }
 
 func parseEntryJSON(t *testing.T, s string) entrySnapshot {

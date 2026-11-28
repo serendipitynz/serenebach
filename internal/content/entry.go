@@ -231,8 +231,8 @@ func (v EntryView) applyAuthorTags(c *sbtemplate.Context) {
 // applyCommentNum mirrors SB3's {comment_num}: a link like
 // <a href="…#comments">Comments(N)</a> when comments are open, and a
 // plain "-" when closed. {comment_count} is the raw number (empty when
-// closed). AcceptComments=false collapses to the closed branch even
-// when the weblog as a whole still accepts comments.
+// closed). Open / closed is the entry's effective mode, so an entry
+// can be closed on an open weblog and open on a closed one.
 func (v EntryView) applyCommentNum(c *sbtemplate.Context) {
 	if !v.commentsActive() {
 		c.Tag("comment_num", "-")
@@ -303,18 +303,15 @@ func stripUnusedEntryBlocks(c *sbtemplate.Context, tmpl *sbtemplate.Template) {
 	}
 }
 
-// commentsActive reports whether comments should appear for this entry.
-// True only when the weblog's CommentMode is not closed AND the author
-// has not opted this individual entry out via AcceptComments=false.
 func (v EntryView) commentsActive() bool {
-	return v.CommentMode != domain.CommentClosed && v.Entry.AcceptComments
+	return v.Entry.EffectiveCommentMode(v.CommentMode) != domain.CommentClosed
 }
 
 // applyComments populates the `comment_area` and `comment` blocks with
 // approved comment data and the per-page form fields (post URL, entry id,
 // honeypot timestamp, optional error message). The `comment_area` block is
-// hidden entirely when the weblog's CommentMode is "closed" or the entry
-// has comments turned off via AcceptComments=false.
+// hidden entirely, existing comments included, when the entry's effective
+// mode is closed — SB3 hid it the same way for acm=0.
 func (v EntryView) applyComments(c *sbtemplate.Context, tmpl *sbtemplate.Template) {
 	if !tmpl.HasBlock("comment_area") {
 		return

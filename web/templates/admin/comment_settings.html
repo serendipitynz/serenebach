@@ -17,11 +17,14 @@
     <div class="panel-body form-stack">
       <div class="form-row">
         <div class="label">{{T "comments.settings.mode"}}</div>
-        <select name="comment_mode">
-          <option value="open"{{if eq (print .Weblog.CommentMode) "open"}} selected{{end}}>{{T "comments.settings.mode.open"}}</option>
-          <option value="moderated"{{if eq (print .Weblog.CommentMode) "moderated"}} selected{{end}}>{{T "comments.settings.mode.moderated"}}</option>
-          <option value="closed"{{if eq (print .Weblog.CommentMode) "closed"}} selected{{end}}>{{T "comments.settings.mode.closed"}}</option>
-        </select>
+        <div>
+          <select name="comment_mode">
+            <option value="open"{{if eq (print .Weblog.CommentMode) "open"}} selected{{end}}>{{T "comments.settings.mode.open"}}</option>
+            <option value="moderated"{{if eq (print .Weblog.CommentMode) "moderated"}} selected{{end}}>{{T "comments.settings.mode.moderated"}}</option>
+            <option value="closed"{{if eq (print .Weblog.CommentMode) "closed"}} selected{{end}}>{{T "comments.settings.mode.closed"}}</option>
+          </select>
+          <p class="hint">{{T "comments.settings.mode.hint"}}</p>
+        </div>
       </div>
       <div class="form-row">
         <div class="label">{{T "comments.settings.spamWords"}}</div>

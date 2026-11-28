@@ -56,7 +56,7 @@ func (h *Handler) commentSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	status := resolveMessageStatus(ctx, h, weblog.CommentMode, fields.email)
+	status := resolveMessageStatus(ctx, h, entry.EffectiveCommentMode(weblog.CommentMode), fields.email)
 	msg := domain.Message{
 		WID:         h.WID,
 		EntryID:     entry.ID,
@@ -104,9 +104,9 @@ type commentFields struct {
 // the appropriate HTTP response so the caller only has to bail on the
 // `ok=false` return.
 //
-// The order of checks matters: per-entry AcceptComments runs *after*
-// the publish-status gate so an unpublished entry stays 404 — surfacing
-// 403 there would leak the existence of a draft / closed entry to
+// The order of checks matters: the comment-mode gate runs *after* the
+// publish-status gate so an unpublished entry stays 404 — surfacing 403
+// there would leak the existence of a draft / closed entry to
 // unauthenticated readers.
 func (h *Handler) loadCommentTarget(w http.ResponseWriter, r *http.Request, key string) (*domain.Entry, *domain.Weblog, bool) {
 	ctx := r.Context()
@@ -126,15 +126,11 @@ func (h *Handler) loadCommentTarget(w http.ResponseWriter, r *http.Request, key 
 		http.Error(w, "site not configured", http.StatusInternalServerError)
 		return nil, nil, false
 	}
-	if weblog.CommentMode == domain.CommentClosed {
-		http.Error(w, "comments are closed", http.StatusForbidden)
-		return nil, nil, false
-	}
 	if entry.Status != domain.EntryPublished {
 		http.NotFound(w, r)
 		return nil, nil, false
 	}
-	if !entry.AcceptComments {
+	if entry.EffectiveCommentMode(weblog.CommentMode) == domain.CommentClosed {
 		http.Error(w, "comments are closed", http.StatusForbidden)
 		return nil, nil, false
 	}
@@ -288,7 +284,7 @@ func applyCommenterCookies(w http.ResponseWriter, r *http.Request, fields commen
 	clearPrefillCookie(w, commenterCookieURL)
 }
 
-// resolveMessageStatus turns the weblog's CommentMode + the submitter's
+// resolveMessageStatus turns the entry's effective CommentMode + the submitter's
 // email into a concrete starting status. "open" always publishes; "closed"
 // is rejected earlier so never reaches here; "moderated" auto-approves when
 // the email has been vetted before ("trust memory") and otherwise queues.
