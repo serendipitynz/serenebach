@@ -64,6 +64,7 @@ Without `configure.cgi`, the import falls back to defaults — fine for a root-m
 | Published entries | Body, "more", timestamps, category | ✓ | ✓ |
 | Keywords / Tags | Per-entry keywords + tag creation | keywords only | ✓ (auto-tagged) |
 | Comments | Author name, body, date, IP, etc. | ✓ | — |
+| Comment modes | The administrator profile's default comment setting becomes the blog's default comment mode; each entry's comment setting becomes its comment mode | ✓ | ✓ |
 | Templates | Main HTML, CSS, individual-entry HTML | ✓ | ✓ |
 
 Imported templates are not activated automatically. Review them on the templates screen and activate when you're ready.
@@ -144,7 +145,7 @@ SB2 typically ran in EUC-JP and SB3 typically in UTF-8, but operators frequently
 2. Open the homepage, an entry page, a category page, and an archive page on the public site.
 3. Review template warnings and fix unsupported tags.
 4. Verify that image paths resolve.
-5. Re-check comment-acceptance, blog URL, and OG card settings.
+5. Re-check the default comment mode, blog URL, and OG card settings.
 6. Re-create the users you need.
 
 ## Related pages

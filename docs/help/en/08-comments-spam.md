@@ -10,22 +10,25 @@ Serene Bach can accept reader comments per entry. You review, approve, hide, or 
 
 ## Acceptance modes
 
-Configure the blog-wide policy under **Comments > Settings**:
+How comments are handled is decided by the blog's **default comment mode** and each entry's **comment mode**.
 
-| Setting | Behaviour |
+| Mode | Behaviour |
 |---|---|
-| Accept | Comments that pass the spam checks are published immediately |
-| Moderated | Comments stay hidden until an admin approves them |
-| Don't accept | New comments are rejected |
+| open — publish immediately | Comments that pass the spam checks are published immediately |
+| moderated — queue for approval | Comments stay hidden until an admin approves them. Comments from an email address you approved before are approved automatically |
+| closed — hide the form | The comment form and existing comments are hidden, and new comments are rejected |
 
-The default is moderated. New blogs and anything spam-prone should stay moderated.
+### Default comment mode
 
-### Per-entry opt-out
+**Comments > Settings > Default comment mode** sets the mode used by every entry whose comment mode is "default". The initial value is moderated. New blogs and anything spam-prone should stay moderated.
 
-When the blog-wide setting is **Accept** or **Moderated**, each entry can additionally turn off its own comment form. The "Accept comments" checkbox sits next to the pin toggle on the entry edit form and defaults to on.
+### Per-entry comment mode
 
-- An entry with the checkbox off hides the comment form and existing comments on its public page, and rejects new submissions.
-- When the blog-wide setting is **Don't accept**, the per-entry checkbox is hidden — the blog-wide policy wins and every entry's comments stay off.
+The **Comment mode** field on the entry edit form offers "default", "open", "moderated" and "closed". New entries start on "default".
+
+- A "default" entry follows the blog's default comment mode. The option names the current blog setting, e.g. "default (weblog: moderated)".
+- An entry set to open, moderated or closed uses that mode whatever the blog setting is. For example, you can keep the blog closed and open just the entries you want comments on.
+- Changing the blog's default comment mode changes every "default" entry at once. If you publish through a static rebuild, rebuild after changing it.
 
 ## Managing comments
 

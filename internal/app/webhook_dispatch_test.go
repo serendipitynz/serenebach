@@ -167,8 +167,8 @@ func TestCommentApproveDispatchUsesApprovedStatus(t *testing.T) {
 
 	// Need an entry to attach a comment to. Seed a published one.
 	res, err := a.DB.Exec(`INSERT INTO entries
-		(wid, author_id, category_id, title, body, status, posted_at, created_at, updated_at, accept_comments)
-		VALUES (1, 1, 1, 'hello', 'body', 1, strftime('%s','now'), strftime('%s','now'), strftime('%s','now'), 1)`)
+		(wid, author_id, category_id, title, body, status, posted_at, created_at, updated_at, comment_mode)
+		VALUES (1, 1, 1, 'hello', 'body', 1, strftime('%s','now'), strftime('%s','now'), strftime('%s','now'), 'default')`)
 	if err != nil {
 		t.Fatalf("insert entry: %v", err)
 	}

@@ -146,7 +146,8 @@ func allToolDescriptors() []toolDescriptor {
 					"tags":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"posted_at":       map[string]any{"type": "string", "description": "RFC3339 timestamp; defaults to now"},
 					"pinned":          map[string]any{"type": "boolean", "description": "Float the entry to the top of home and category page 1"},
-					"accept_comments": map[string]any{"type": "boolean", "description": "Accept comments on this entry. Defaults to true; ignored when the weblog's comment_mode is closed."},
+					"comment_mode":    map[string]any{"type": "string", "enum": []string{"default", "open", "moderated", "closed"}, "default": "default", "description": "Comment handling for this entry. \"default\" follows the weblog's default comment mode; the others override it for this entry only."},
+					"accept_comments": map[string]any{"type": "boolean", "description": "Deprecated; use comment_mode. true = \"default\", false = \"closed\". Ignored when comment_mode is given."},
 				},
 			},
 		},
@@ -169,7 +170,8 @@ func allToolDescriptors() []toolDescriptor {
 					"tags":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"posted_at":       map[string]any{"type": "string", "description": "RFC3339 timestamp"},
 					"pinned":          map[string]any{"type": "boolean", "description": "Float the entry to the top of home and category page 1"},
-					"accept_comments": map[string]any{"type": "boolean", "description": "Accept comments on this entry. Ignored when the weblog's comment_mode is closed."},
+					"comment_mode":    map[string]any{"type": "string", "enum": []string{"default", "open", "moderated", "closed"}, "description": "Comment handling for this entry. \"default\" follows the weblog's default comment mode; the others override it for this entry only."},
+					"accept_comments": map[string]any{"type": "boolean", "description": "Deprecated; use comment_mode. true = \"default\", false = \"closed\". Ignored when comment_mode is given."},
 				},
 			},
 		},
@@ -347,19 +349,30 @@ func (s *Server) toolGetEntry(ctx context.Context, raw json.RawMessage) (string,
 	// The full entry response includes the body + more (追記) so the
 	// caller gets everything it needs in one round-trip.
 	return jsonResponse(map[string]any{
-		"id":          entry.ID,
-		"title":       entry.Title,
-		"slug":        entry.Slug,
-		"keywords":    entry.Keywords,
-		"status":      entryStatusLabel(entry.Status),
-		"format":      entry.Format,
-		"body":        entry.Body,
-		"more":        entry.More,
-		"posted_at":   entry.PostedAt,
-		"updated_at":  entry.UpdatedAt,
-		"category_id": entry.CategoryID,
-		"author_id":   entry.AuthorID,
+		"id":           entry.ID,
+		"title":        entry.Title,
+		"slug":         entry.Slug,
+		"keywords":     entry.Keywords,
+		"status":       entryStatusLabel(entry.Status),
+		"format":       entry.Format,
+		"body":         entry.Body,
+		"more":         entry.More,
+		"posted_at":    entry.PostedAt,
+		"updated_at":   entry.UpdatedAt,
+		"category_id":  entry.CategoryID,
+		"author_id":    entry.AuthorID,
+		"comment_mode": entryCommentModeLabel(entry.CommentMode),
 	})
+}
+
+// entryCommentModeLabel reports the entry's own setting, not the
+// effective mode, so a client can tell "follows the weblog" apart from
+// an explicit override that happens to match it.
+func entryCommentModeLabel(m domain.CommentMode) string {
+	if m.Valid() {
+		return string(m)
+	}
+	return string(domain.CommentDefault)
 }
 
 func (s *Server) toolSearchEntries(ctx context.Context, raw json.RawMessage) (string, error) {

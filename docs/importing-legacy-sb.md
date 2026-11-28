@@ -33,6 +33,7 @@ The SB2 path also imports comments (Message records) — the SB3 path currently 
 - Every template (added as inactive so your current default stays active until you flip it explicitly)
 - Every published entry (body, "more", timestamps, category, keywords)
 - Tags created from SB3 keyword data
+- Comment handling — the administrator profile's default becomes the weblog's default comment mode, and each entry's `acm` becomes its comment mode (see below)
 
 ## What does *not* get imported
 
@@ -44,6 +45,23 @@ The SB2 path also imports comments (Message records) — the SB3 path currently 
 - **Plugins** — Perl plugins do not run in the Go port.
 - **Amazon-related features** — not supported in the Go port.
 - **Links / blogroll** — SB2's `link.cgi` is not imported; re-create via the admin UI. (SB3's blogroll structure differs and isn't imported either.)
+
+## Comment modes
+
+SB2 and SB3 had no weblog-wide comment policy. Each entry's `acm` decided it — 0 refused comments, 1 published them, 2 held them for approval (`stat=0`) — and new entries took their `acm` from the author's profile (the fourth `:`-separated field of the user's `edit` column, `comment`). The Go port has the same three outcomes as modes (`closed` / `open` / `moderated`) at two levels: the weblog's default comment mode, and a per-entry comment mode that is either `default` (follow the weblog) or one of the three.
+
+| SB value | Go mode |
+|---|---|
+| 0 | `closed` |
+| 1 | `open` |
+| 2 | `moderated` |
+
+- **Weblog default comment mode** ← the profile `comment` of the administrator (`stat` = 0) with the lowest id. Id 0 is the account SB creates at install time and refuses to delete, so in practice this is the installer's own setting. SB3 reads `sb_user.user_edit`; SB2 reads field 13 (`edit`) of `data/user/<id>.cgi`. Without an administrator, or with a value outside 0–2, the weblog keeps its current mode and the import reports a warning for the latter. No user rows are created.
+- **Entry comment mode** ← `acm`. An entry whose `acm` maps to the weblog's resulting mode is stored as `default`, so it keeps following the weblog the way it followed the profile default in SB; every other entry keeps its own mode. An empty or non-numeric `acm` is `closed` and any other number is `open`, because SB compared the column numerically (`acm == 0`, `acm == 2`) and Perl reads such values as 0.
+
+Why `acm = 2` becomes a per-entry `moderated` rather than raising the whole weblog to `moderated`: the latter would also hold back comments on entries that published immediately in SB. With a per-entry mode every imported entry keeps the outcome it had — refused, published, or held for approval — and a comment that needed approval in SB never goes public without it.
+
+One difference remains: on a `moderated` entry, a comment from an email address that was approved before is approved automatically ("trust memory"), which SB did not do.
 
 ## Character-encoding handling
 

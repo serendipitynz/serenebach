@@ -70,6 +70,14 @@
         <option value="-1"{{if eq .StatusInt -1}} selected{{end}}>{{T "status.closed"}}</option>
       </select>
     </label>
+    <label>{{T "entries.form.commentMode"}}
+      <select name="comment_mode">
+        <option value="default"{{if eq .EntryCommentMode "default"}} selected{{end}}>{{Tf "entries.form.commentMode.default" .WeblogCommentMode}}</option>
+        <option value="open"{{if eq .EntryCommentMode "open"}} selected{{end}}>{{T "comments.settings.mode.open"}}</option>
+        <option value="moderated"{{if eq .EntryCommentMode "moderated"}} selected{{end}}>{{T "comments.settings.mode.moderated"}}</option>
+        <option value="closed"{{if eq .EntryCommentMode "closed"}} selected{{end}}>{{T "comments.settings.mode.closed"}}</option>
+      </select>
+    </label>
     <label>{{T "entries.form.postedAt"}}
       <input type="datetime-local" name="posted_at" value="{{.PostedAtLocal}}">
     </label>
@@ -123,13 +131,6 @@
       <input type="checkbox" name="pinned" value="1"{{if .Entry.Pinned}} checked{{end}}>
       <span>{{T "entries.form.pinned"}}</span>
     </label>
-    {{if .CommentsAllowedOverall}}
-    <input type="hidden" name="accept_comments_present" value="1">
-    <label class="checkbox-label">
-      <input type="checkbox" name="accept_comments" value="1"{{if .Entry.AcceptComments}} checked{{end}}>
-      <span>{{T "entries.form.acceptComments"}}</span>
-    </label>
-    {{end}}
   </div>
 
   <div class="form-row" data-og-bg-field>

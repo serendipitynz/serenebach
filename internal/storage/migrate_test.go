@@ -108,3 +108,45 @@ func TestSessionDigestMigrationDropsPlaintextSessions(t *testing.T) {
 		t.Errorf("token_hash column missing after 0053: %v", err)
 	}
 }
+
+// 0055 replaces the boolean accept_comments with a per-entry comment mode.
+// 1 must become 'default' and 0 'closed' so every entry keeps the outcome
+// it had (domain_test pins that equivalence), and the boolean column must
+// be gone so nothing keeps reading it.
+func TestEntryCommentModeMigrationMapsAcceptComments(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := Up(db); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	if err := goose.DownTo(db, ".", 54); err != nil {
+		t.Fatalf("DownTo 54: %v", err)
+	}
+	for id, accept := range map[int]int{1: 1, 2: 0} {
+		if _, err := db.Exec(`INSERT INTO entries
+			(id, wid, author_id, category_id, title, body, status, posted_at, created_at, updated_at, accept_comments)
+			VALUES (?, 1, 1, -1, 't', 'b', 1, 0, 0, 0, ?)`, id, accept); err != nil {
+			t.Fatalf("seed pre-0055 entry %d: %v", id, err)
+		}
+	}
+
+	if err := Up(db); err != nil {
+		t.Fatalf("Up to 0055: %v", err)
+	}
+	for id, want := range map[int]string{1: "default", 2: "closed"} {
+		var got string
+		if err := db.QueryRow(`SELECT comment_mode FROM entries WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatalf("read entry %d: %v", id, err)
+		}
+		if got != want {
+			t.Errorf("entry %d comment_mode = %q, want %q", id, got, want)
+		}
+	}
+	if _, err := db.Exec(`SELECT accept_comments FROM entries`); err == nil {
+		t.Errorf("accept_comments should be dropped by 0055")
+	}
+}

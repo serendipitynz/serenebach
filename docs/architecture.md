@@ -13,7 +13,7 @@ The "how it works under the hood" reference. Useful for contributors, operators 
 
 ## Requirements
 
-- Go 1.27.3 or newer — the version on `go.mod`'s `go` line. CI, the Docker image and `task release` all build with exactly that version
+- Go 1.27.4 or newer — the version on `go.mod`'s `go` line. CI, the Docker image and `task release` all build with exactly that version
 - SQLite CLI (`sqlite3`) — only for peeking at the database; not a runtime dependency
 - Optional: `task` (go-task) if you want the shorthand commands
 - Optional: Python 3 — only if you want to serve the static build locally
@@ -48,13 +48,15 @@ Reverse-proxy deployments should set `SB_TRUSTED_PROXIES` so the analytics layer
 
 ## Comments and anti-spam
 
-Comment behaviour is driven by the per-weblog `comment_mode` column:
+Comment behaviour is driven by an *effective mode*, one of:
 
 - `open` — submissions are published immediately after passing spam checks.
-- `moderated` (default) — submissions sit in a queue; the admin approves them in `/admin/comments?status=waiting`. Returning commenters whose email has already been approved once are auto-approved ("trust memory").
-- `closed` — the form is not rendered and POSTs are rejected.
+- `moderated` — submissions sit in a queue; the admin approves them in `/admin/comments?status=waiting`. Returning commenters whose email has already been approved once are auto-approved ("trust memory").
+- `closed` — the comment area (form and existing comments) is not rendered and POSTs are rejected.
 
-Each entry additionally carries `entries.accept_comments` (default `1`). When the weblog mode is `open` or `moderated`, the entry form exposes a "Accept comments" checkbox; turning it off hides the form and existing comments on that entry's public page and rejects any POSTs to it. The weblog-level `closed` mode wins over the per-entry flag, so the checkbox is hidden in that case and every entry's comments stay off.
+Each entry carries `entries.comment_mode`: `default`, or one of the three modes above. `default` resolves to the per-weblog `weblogs.comment_mode` (labelled "default comment mode" in the admin UI; `moderated` on a new weblog); any other value overrides the weblog for that entry in either direction, so a closed weblog can still open one entry. New entries start on `default`. `domain.Entry.EffectiveCommentMode` is the single place that resolves the two, and the public form, the POST handler, the starting message status and static rebuild all go through it. Migration 0055 replaced the earlier boolean `accept_comments` with `1 → default` and `0 → closed`, which keeps every entry's outcome unchanged.
+
+SB2 / SB3 had no weblog-wide policy: each entry's `acm` (0 refused / 1 published / 2 held for approval) decided it, seeded from the author's profile. The importer maps the lowest-id administrator's profile default to the weblog mode and each `acm` to the entry mode (see [importing-legacy-sb.md](importing-legacy-sb.md)).
 
 A bundled pipeline drops bot-driven noise with no per-site setup:
 

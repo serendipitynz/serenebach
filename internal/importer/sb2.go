@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/serendipitynz/serenebach/internal/domain"
 	"github.com/serendipitynz/serenebach/internal/jacharset"
 )
 
@@ -71,6 +72,9 @@ func importSB2(ctx context.Context, dest *sql.DB, dataDir string, opts Options) 
 	if err := applySB2WeblogAndConfig(ctx, tx, sources.weblog, cfg, opts, report); err != nil {
 		return nil, err
 	}
+	if err := applyLegacyCommentMode(ctx, tx, opts.TargetWID, sources.adminEdit, sources.hasAdmin, report); err != nil {
+		return nil, err
+	}
 
 	if err := importSB2Templates(ctx, tx, sources.templates, opts, report); err != nil {
 		return nil, err
@@ -79,7 +83,11 @@ func importSB2(ctx context.Context, dest *sql.DB, dataDir string, opts Options) 
 	if err != nil {
 		return nil, err
 	}
-	entryMap, err := importSB2Entries(ctx, tx, sources.entries, catMap, opts, report)
+	weblogMode, err := weblogCommentModeInTx(ctx, tx, opts.TargetWID)
+	if err != nil {
+		return nil, err
+	}
+	entryMap, err := importSB2Entries(ctx, tx, sources.entries, catMap, weblogMode, opts, report)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +124,10 @@ type sb2Sources struct {
 	entries   []sb2Entry
 	messages  []sb2Message
 	templates []sb2Template
+	// adminEdit is the lowest-id administrator's `edit` field; hasAdmin
+	// is false when the source has no administrator profile.
+	adminEdit string
+	hasAdmin  bool
 }
 
 // readSB2Sources reads every SB2 flat-file table. Each helper is
@@ -143,12 +155,18 @@ func readSB2Sources(absDir string) (*sb2Sources, error) {
 	if err != nil {
 		return nil, err
 	}
+	adminEdit, hasAdmin, err := readSB2AdminEdit(absDir)
+	if err != nil {
+		return nil, err
+	}
 	return &sb2Sources{
 		weblog:    weblog,
 		cats:      cats,
 		entries:   entries,
 		messages:  messages,
 		templates: templates,
+		adminEdit: adminEdit,
+		hasAdmin:  hasAdmin,
 	}, nil
 }
 
@@ -188,6 +206,7 @@ type sb2Entry struct {
 	HasCat               bool
 	Subj, File, TZ, Form string
 	Body, More, Sum, Key string
+	ACM                  string
 }
 
 type sb2Category struct {
@@ -305,6 +324,7 @@ func readSB2Entries(dir string) ([]sb2Entry, error) {
 			More:   at(r, 18),
 			Sum:    at(r, 19),
 			Key:    at(r, 20),
+			ACM:    at(r, 13),
 		})
 	}
 	// Sort by ID so import order is deterministic. SB2's directory
@@ -570,12 +590,12 @@ func importSB2Categories(ctx context.Context, tx *sql.Tx, cats []sb2Category, op
 // importSB2Entries inserts every SB2 entry, attributes authorship to
 // opts.AuthorID, and returns a SB2-id → dest-id map so subsequent
 // passes (notably comments) can remap their entry references.
-func importSB2Entries(ctx context.Context, tx *sql.Tx, entries []sb2Entry, catMap map[int64]int64, opts Options, report *Report) (map[int64]int64, error) {
+func importSB2Entries(ctx context.Context, tx *sql.Tx, entries []sb2Entry, catMap map[int64]int64, weblogMode domain.CommentMode, opts Options, report *Report) (map[int64]int64, error) {
 	idMap := make(map[int64]int64, len(entries))
 	now := time.Now().Unix()
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO entries (wid, author_id, category_id, title, body, more, format, status, posted_at, legacy_id, legacy_file, keywords, summary, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT INTO entries (wid, author_id, category_id, title, body, more, format, status, posted_at, legacy_id, legacy_file, keywords, summary, comment_mode, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return nil, fmt.Errorf("importer: prepare entries: %w", err)
 	}
@@ -640,6 +660,7 @@ func importSB2Entries(ctx context.Context, tx *sql.Tx, entries []sb2Entry, catMa
 			// readSB2Records; unescape is the next stage. Unlike `keywords`
 			// (e.Key, inserted raw above), summary is unescaped on purpose.
 			html.UnescapeString(e.Sum),
+			string(legacyEntryCommentMode(e.ACM, weblogMode)),
 			now, now,
 		)
 		if err != nil {

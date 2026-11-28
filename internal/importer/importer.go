@@ -20,6 +20,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/serendipitynz/serenebach/internal/domain"
 	"github.com/serendipitynz/serenebach/internal/importer/initparser"
 	"github.com/serendipitynz/serenebach/internal/template/lint"
 	"github.com/serendipitynz/serenebach/internal/template/sbtemplate"
@@ -175,15 +176,7 @@ func importSB3(ctx context.Context, dest *sql.DB, sourcePath string, opts Option
 		return nil, err
 	}
 
-	sb3WID, err := importWeblog(ctx, src, tx, opts, report)
-	if err != nil {
-		return nil, err
-	}
-	cfg, err := loadLegacyConfig(ctx, src, sb3WID, resolveSB3DataDir(opts.DataDir, absPath))
-	if err != nil {
-		return nil, err
-	}
-	if err := applyLegacyConfig(ctx, tx, opts.TargetWID, cfg); err != nil {
+	if err := importSB3WeblogSettings(ctx, src, tx, opts, resolveSB3DataDir(opts.DataDir, absPath), report); err != nil {
 		return nil, err
 	}
 	if err := importTemplates(ctx, src, tx, opts, report); err != nil {
@@ -193,7 +186,11 @@ func importSB3(ctx context.Context, dest *sql.DB, sourcePath string, opts Option
 	if err != nil {
 		return nil, err
 	}
-	if err := importEntries(ctx, src, tx, opts, catMap, report); err != nil {
+	weblogMode, err := weblogCommentModeInTx(ctx, tx, opts.TargetWID)
+	if err != nil {
+		return nil, err
+	}
+	if err := importEntries(ctx, src, tx, opts, catMap, weblogMode, report); err != nil {
 		return nil, err
 	}
 
@@ -202,6 +199,28 @@ func importSB3(ctx context.Context, dest *sql.DB, sourcePath string, opts Option
 	}
 	tx = nil
 	return report, nil
+}
+
+// importSB3WeblogSettings writes everything the import sets on the
+// destination weblog row: title / description, the legacy URL config and
+// the default comment mode.
+func importSB3WeblogSettings(ctx context.Context, src *sql.DB, tx *sql.Tx, opts Options, dataDir string, report *Report) error {
+	sb3WID, err := importWeblog(ctx, src, tx, opts, report)
+	if err != nil {
+		return err
+	}
+	cfg, err := loadLegacyConfig(ctx, src, sb3WID, dataDir)
+	if err != nil {
+		return err
+	}
+	if err := applyLegacyConfig(ctx, tx, opts.TargetWID, cfg); err != nil {
+		return err
+	}
+	adminEdit, hasAdmin, err := readSB3AdminEdit(ctx, src)
+	if err != nil {
+		return err
+	}
+	return applyLegacyCommentMode(ctx, tx, opts.TargetWID, adminEdit, hasAdmin, report)
 }
 
 // openSB3Source opens absPath as a read-only SB3 SQLite source and
@@ -585,7 +604,15 @@ func importCategories(ctx context.Context, src *sql.DB, tx *sql.Tx, opts Options
 	return idMap, nil
 }
 
-func importEntries(ctx context.Context, src *sql.DB, tx *sql.Tx, opts Options, catMap map[int64]int64, report *Report) error {
+func importEntries(ctx context.Context, src *sql.DB, tx *sql.Tx, opts Options, catMap map[int64]int64, weblogMode domain.CommentMode, report *Report) error {
+	hasACM, err := sb3EntryHasACM(ctx, src)
+	if err != nil {
+		return err
+	}
+	acmColumn := `NULL`
+	if hasACM {
+		acmColumn = `CAST(entry_acm AS TEXT)`
+	}
 	// SQLite is dynamically typed and real SB3 data contains the occasional
 	// stringly-typed entry_cat (e.g. "life" instead of 0). Scan into
 	// NullString and parse leniently so a single stray row doesn't abort the
@@ -603,7 +630,8 @@ func importEntries(ctx context.Context, src *sql.DB, tx *sql.Tx, opts Options, c
 			COALESCE(entry_mod, 0),
 			COALESCE(entry_file, ''),
 			COALESCE(entry_key, ''),
-			COALESCE(entry_sum, '')
+			COALESCE(entry_sum, ''),
+			`+acmColumn+`
 		FROM sb_entry
 		ORDER BY entry_date`)
 	if err != nil {
@@ -612,8 +640,8 @@ func importEntries(ctx context.Context, src *sql.DB, tx *sql.Tx, opts Options, c
 	defer rows.Close()
 
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO entries (wid, author_id, category_id, title, body, more, format, status, posted_at, legacy_id, legacy_file, keywords, summary, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT INTO entries (wid, author_id, category_id, title, body, more, format, status, posted_at, legacy_id, legacy_file, keywords, summary, comment_mode, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("importer: prepare entry insert: %w", err)
 	}
@@ -623,8 +651,8 @@ func importEntries(ctx context.Context, src *sql.DB, tx *sql.Tx, opts Options, c
 		var sb3ID, postedAt, modAt int64
 		var title, body, more, format, file, keywords, summary string
 		var status int
-		var catRaw sql.NullString
-		if err := rows.Scan(&sb3ID, &title, &catRaw, &postedAt, &body, &more, &format, &status, &modAt, &file, &keywords, &summary); err != nil {
+		var catRaw, acm sql.NullString
+		if err := rows.Scan(&sb3ID, &title, &catRaw, &postedAt, &body, &more, &format, &status, &modAt, &file, &keywords, &summary, &acm); err != nil {
 			return fmt.Errorf("importer: scan entry: %w", err)
 		}
 		if opts.OnlyPublished && status != 1 {
@@ -640,6 +668,10 @@ func importEntries(ctx context.Context, src *sql.DB, tx *sql.Tx, opts Options, c
 		if updatedAt == 0 {
 			updatedAt = createdAt
 		}
+		commentMode := domain.CommentDefault
+		if hasACM {
+			commentMode = legacyEntryCommentMode(acm.String, weblogMode)
+		}
 		if _, err := stmt.ExecContext(ctx,
 			opts.TargetWID, opts.AuthorID, newCat,
 			title, body, more, format, status,
@@ -647,6 +679,7 @@ func importEntries(ctx context.Context, src *sql.DB, tx *sql.Tx, opts Options, c
 			// SB3 `sum` is [entitized] like SB2's; unescape so the domain
 			// holds raw text and c.Tag re-escapes exactly once at render.
 			html.UnescapeString(summary),
+			string(commentMode),
 			createdAt, updatedAt); err != nil {
 			return fmt.Errorf("importer: insert entry %d: %w", sb3ID, err)
 		}

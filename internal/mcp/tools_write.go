@@ -47,6 +47,7 @@ type createEntryArgs struct {
 	Tags           []string `json:"tags"`
 	PostedAt       *string  `json:"posted_at"`
 	Pinned         *bool    `json:"pinned"`
+	CommentMode    *string  `json:"comment_mode"`
 	AcceptComments *bool    `json:"accept_comments"`
 }
 
@@ -77,21 +78,25 @@ func (s *Server) toolCreateEntry(ctx context.Context, raw json.RawMessage) (stri
 	if err != nil {
 		return "", err
 	}
+	commentMode, err := parseEntryCommentMode(args.CommentMode, args.AcceptComments, domain.CommentDefault)
+	if err != nil {
+		return "", err
+	}
 
 	entry := domain.Entry{
-		WID:            s.WID,
-		AuthorID:       authorIDForCtx(ctx),
-		CategoryID:     derefInt64(args.CategoryID, 0),
-		Title:          args.Title,
-		Slug:           slug,
-		Keywords:       derefString(args.Keywords, ""),
-		Body:           args.Body,
-		More:           derefString(args.More, ""),
-		Format:         format,
-		Status:         status,
-		PostedAt:       postedAt,
-		Pinned:         args.Pinned != nil && *args.Pinned,
-		AcceptComments: args.AcceptComments == nil || *args.AcceptComments,
+		WID:         s.WID,
+		AuthorID:    authorIDForCtx(ctx),
+		CategoryID:  derefInt64(args.CategoryID, 0),
+		Title:       args.Title,
+		Slug:        slug,
+		Keywords:    derefString(args.Keywords, ""),
+		Body:        args.Body,
+		More:        derefString(args.More, ""),
+		Format:      format,
+		Status:      status,
+		PostedAt:    postedAt,
+		Pinned:      args.Pinned != nil && *args.Pinned,
+		CommentMode: commentMode,
 	}
 	id, err := s.Store.CreateEntry(ctx, entry)
 	if err != nil {
@@ -125,6 +130,7 @@ type updateEntryArgs struct {
 	Tags           []string `json:"tags"`
 	PostedAt       *string  `json:"posted_at"`
 	Pinned         *bool    `json:"pinned"`
+	CommentMode    *string  `json:"comment_mode"`
 	AcceptComments *bool    `json:"accept_comments"`
 }
 
@@ -380,19 +386,20 @@ func (s *Server) entryPayload(ctx context.Context, id int64) (string, error) {
 		tagNames = append(tagNames, t.Name)
 	}
 	return jsonResponse(map[string]any{
-		"id":          entry.ID,
-		"title":       entry.Title,
-		"slug":        entry.Slug,
-		"keywords":    entry.Keywords,
-		"status":      entryStatusLabel(entry.Status),
-		"format":      entry.Format,
-		"body":        entry.Body,
-		"more":        entry.More,
-		"posted_at":   entry.PostedAt,
-		"updated_at":  entry.UpdatedAt,
-		"category_id": entry.CategoryID,
-		"author_id":   entry.AuthorID,
-		"tags":        tagNames,
+		"id":           entry.ID,
+		"title":        entry.Title,
+		"slug":         entry.Slug,
+		"keywords":     entry.Keywords,
+		"status":       entryStatusLabel(entry.Status),
+		"format":       entry.Format,
+		"body":         entry.Body,
+		"more":         entry.More,
+		"posted_at":    entry.PostedAt,
+		"updated_at":   entry.UpdatedAt,
+		"category_id":  entry.CategoryID,
+		"author_id":    entry.AuthorID,
+		"tags":         tagNames,
+		"comment_mode": entryCommentModeLabel(entry.CommentMode),
 	})
 }
 
@@ -435,13 +442,10 @@ func applyEntrySimpleFields(entry *domain.Entry, args updateEntryArgs) {
 	if args.Pinned != nil {
 		entry.Pinned = *args.Pinned
 	}
-	if args.AcceptComments != nil {
-		entry.AcceptComments = *args.AcceptComments
-	}
 }
 
-// applyEntryParsedFields handles the three fields that need parsing /
-// validation before being assigned: slug, status, posted_at. Any
+// applyEntryParsedFields handles the fields that need parsing /
+// validation before being assigned: slug, status, posted_at, comment_mode. Any
 // failure is surfaced verbatim so the caller can return it as a
 // validation error to the MCP client.
 func applyEntryParsedFields(entry *domain.Entry, args updateEntryArgs) error {
@@ -466,7 +470,34 @@ func applyEntryParsedFields(entry *domain.Entry, args updateEntryArgs) error {
 		}
 		entry.PostedAt = t
 	}
+	mode, err := parseEntryCommentMode(args.CommentMode, args.AcceptComments, entry.CommentMode)
+	if err != nil {
+		return err
+	}
+	entry.CommentMode = mode
 	return nil
+}
+
+// parseEntryCommentMode resolves comment_mode, falling back to the
+// boolean accept_comments that predates it. accept_comments keeps the
+// meaning it had when the weblog's mode always won: true follows the
+// weblog ("default"), false closes the entry. comment_mode wins when both
+// are given.
+func parseEntryCommentMode(mode *string, accept *bool, fallback domain.CommentMode) (domain.CommentMode, error) {
+	if mode != nil {
+		m := domain.CommentMode(*mode)
+		if !m.ValidForEntry() {
+			return fallback, fmt.Errorf("invalid comment_mode %q (expected default, open, moderated or closed)", *mode)
+		}
+		return m, nil
+	}
+	if accept != nil {
+		if *accept {
+			return domain.CommentDefault, nil
+		}
+		return domain.CommentClosed, nil
+	}
+	return fallback, nil
 }
 
 func parseEntryStatus(raw *string, fallback domain.EntryStatus) (domain.EntryStatus, error) {
