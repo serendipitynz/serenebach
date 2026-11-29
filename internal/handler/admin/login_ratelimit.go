@@ -28,21 +28,21 @@ const (
 
 // loginFailureStore is the slice of repo.Store the limiter needs.
 type loginFailureStore interface {
-	LoginFailuresSince(ctx context.Context, key string, since int64) (int, int64, error)
-	RecordLoginFailure(ctx context.Context, key string, at, pruneBefore int64) error
+	ReserveLoginAttempt(ctx context.Context, key string, at, since int64, limit int) (bool, int64, error)
 	ClearLoginFailures(ctx context.Context, key string) error
 }
 
 // loginLimiter keeps its failures in the database rather than in memory:
 // under CGI every request is a new process, so an in-memory counter
-// restarted from zero on each attempt and limited nothing. One write per
-// failed login is negligible next to the bcrypt check it guards, and a
-// single path keeps the persistent server and CGI behaving alike (the
-// counter now also survives a restart).
+// restarted from zero on each attempt and limited nothing. A single path
+// keeps the persistent server and CGI behaving alike (the counter also
+// survives a restart).
 //
-// A store error fails open, with a log line: the limiter must not lock
-// every user out of a server whose database hiccupped, and the password
-// check itself still runs.
+// An attempt is recorded before the password is checked, not after: a
+// count read before the check and a failure written after it leave the
+// whole bcrypt run between them, and every request sent inside that gap
+// saw room under the limit. The recorded attempt is the failure; a
+// successful login clears the key.
 type loginLimiter struct {
 	store loginFailureStore
 	clock func() time.Time
@@ -52,45 +52,35 @@ func newLoginLimiter(store loginFailureStore) *loginLimiter {
 	return &loginLimiter{store: store, clock: time.Now}
 }
 
-// allow reports whether a login attempt is permitted right now.
-// Callers invoke this with the candidate identity BEFORE verifying
-// the password. When the caller subsequently learns the attempt
-// failed, it must call recordFailure so future attempts count toward
-// the threshold. On success, recordSuccess clears the counter.
-func (l *loginLimiter) allow(ctx context.Context, ip, user string) (bool, time.Duration) {
+// reserve records an attempt for (ip, user) and reports whether the
+// password may be checked. When it may not, retry is how long until the
+// oldest counted attempt leaves the window. Callers run it BEFORE
+// verifying the password and call recordSuccess when the check passes.
+//
+// A store error is returned rather than treated as permission, so the
+// caller refuses the login. Sessions live in the same database, so a store
+// that cannot take this write cannot sign anyone in either; letting the
+// attempt through would only hand the bypass back to whoever can make the
+// write fail, for instance by piling on concurrent requests.
+func (l *loginLimiter) reserve(ctx context.Context, ip, user string) (ok bool, retry time.Duration, err error) {
 	now := l.clock()
-	count, oldest, err := l.store.LoginFailuresSince(ctx, limitKey(ip, user), now.Add(-loginWindowPeriod).Unix())
+	reserved, oldest, err := l.store.ReserveLoginAttempt(ctx, limitKey(ip, user), now.Unix(), now.Add(-loginWindowPeriod).Unix(), loginMaxFailures)
 	if err != nil {
-		log.Printf("admin.loginLimiter: allow: %v", err)
-		return true, 0
+		return false, 0, err
 	}
-	if count < loginMaxFailures {
-		return true, 0
+	if reserved {
+		return true, 0, nil
 	}
-	// Blocked until the oldest failure slides out of the window.
-	retry := time.Unix(oldest, 0).Add(loginWindowPeriod).Sub(now)
+	retry = time.Unix(oldest, 0).Add(loginWindowPeriod).Sub(now)
 	if retry < 0 {
 		retry = 0
 	}
-	return false, retry
+	return false, retry, nil
 }
 
-// loginRecordTimeout bounds the writes below, which run detached from
-// the request's cancellation.
+// loginRecordTimeout bounds recordSuccess's write, which runs detached
+// from the request's cancellation.
 const loginRecordTimeout = 5 * time.Second
-
-// recordFailure writes on a context detached from the request: a client
-// that disconnects while bcrypt runs cancels the request context, and a
-// write bound to it would be dropped, letting an attacker who hangs up
-// after every guess make unlimited, uncounted attempts.
-func (l *loginLimiter) recordFailure(ctx context.Context, ip, user string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loginRecordTimeout)
-	defer cancel()
-	now := l.clock()
-	if err := l.store.RecordLoginFailure(ctx, limitKey(ip, user), now.Unix(), now.Add(-loginWindowPeriod).Unix()); err != nil {
-		log.Printf("admin.loginLimiter: record failure: %v", err)
-	}
-}
 
 func (l *loginLimiter) recordSuccess(ctx context.Context, ip, user string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loginRecordTimeout)

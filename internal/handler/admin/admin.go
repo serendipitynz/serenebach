@@ -318,7 +318,13 @@ func (h *Handler) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	// dictionary attacks against a weak password feasible over a day.
 	ip := h.loginRemoteIP(r)
 	limiter := newLoginLimiter(h.Store)
-	if ok, retry := limiter.allow(r.Context(), ip, name); !ok {
+	ok, retry, err := limiter.reserve(r.Context(), ip, name)
+	if err != nil {
+		log.Printf("admin.login: rate limit: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
 		if retry > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 		}
@@ -331,7 +337,6 @@ func (h *Handler) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	user, hash, err := h.Store.UserByName(r.Context(), name)
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
-			limiter.recordFailure(r.Context(), ip, name)
 			renderLogin(w, r, loginData{
 				Error: tr(r, "login.errorBadCredentials"), Name: name, Next: safeNextQueryParam(nextParam), CSRFToken: token,
 			})
@@ -342,7 +347,6 @@ func (h *Handler) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := auth.VerifyPassword(hash, pw); err != nil {
-		limiter.recordFailure(r.Context(), ip, name)
 		renderLogin(w, r, loginData{
 			Error: tr(r, "login.errorBadCredentials"), Name: name, Next: safeNextQueryParam(nextParam), CSRFToken: token,
 		})
