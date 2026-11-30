@@ -96,6 +96,38 @@ func TestTrustedPeerIgnoresXRealIP(t *testing.T) {
 	}
 }
 
+func TestIPv4MappedTrustedProxyEntries(t *testing.T) {
+	cases := []struct {
+		name   string
+		spec   string
+		remote string
+		xff    string
+		want   string
+	}{
+		{"mapped entry, mapped peer", "::ffff:127.0.0.1", "[::ffff:127.0.0.1]:8080", "203.0.113.7", "203.0.113.7"},
+		{"mapped entry, IPv4 peer", "::ffff:127.0.0.1", "127.0.0.1:8080", "203.0.113.7", "203.0.113.7"},
+		{"mapped CIDR, IPv4 peer", "::ffff:10.0.0.0/104", "10.1.2.3:8080", "203.0.113.7", "203.0.113.7"},
+		{"mapped CIDR skips IPv4 hop", "::ffff:10.0.0.0/104", "10.1.2.3:8080", "203.0.113.7, 10.0.0.5", "203.0.113.7"},
+		{"mapped range covers every IPv4 hop", "::ffff:0:0/96", "10.1.2.3:8080", "203.0.113.7, 10.0.0.5", "10.1.2.3"},
+		{"mapped entry skips mapped hop", "::ffff:127.0.0.1, ::ffff:10.0.0.5", "127.0.0.1:8080", "203.0.113.7, ::ffff:10.0.0.5", "203.0.113.7"},
+		{"mapped entry does not trust other peers", "::ffff:127.0.0.1", "127.0.0.2:8080", "203.0.113.7", "127.0.0.2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resolver, err := Parse(tc.spec)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			r := httptest.NewRequest("GET", "/", nil)
+			r.RemoteAddr = tc.remote
+			r.Header.Set("X-Forwarded-For", tc.xff)
+			if got := resolver.From(r); got != tc.want {
+				t.Errorf("From = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestTrustedIPv4MappedPeer(t *testing.T) {
 	resolver, _ := Parse("127.0.0.1")
 	r := httptest.NewRequest("GET", "/", nil)

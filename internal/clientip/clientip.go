@@ -118,9 +118,13 @@ func (r Resolver) trusts(host string) bool {
 	return r.trustsAddr(addr.Unmap().WithZone(""))
 }
 
+// trustsAddr expects an unmapped address and also tries its IPv4-mapped
+// form, so a proxy listed as "::ffff:127.0.0.1" or "::ffff:0:0/96" keeps
+// matching after callers unmap the peer and the forwarded hops.
 func (r Resolver) trustsAddr(addr netip.Addr) bool {
+	mapped := netip.AddrFrom16(addr.As16())
 	for _, p := range r.trusted {
-		if p.Contains(addr) {
+		if p.Contains(addr) || p.Contains(mapped) {
 			return true
 		}
 	}
