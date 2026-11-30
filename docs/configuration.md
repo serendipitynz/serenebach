@@ -23,7 +23,7 @@ Every knob the running binary respects, plus the `task` shortcuts the dev workfl
 | `SB_ANALYTICS_RETENTION_DAYS` | Days of `page_views` to keep (default `30`, `0` = forever) |
 | `SB_AI_SECRET` | Master secret for encrypting per-user AI provider API keys. AI features are hidden until this is set |
 | `SB_MCP_AUDIT_DB` | Path to a separate SQLite file for the MCP write-tool audit log (default: use the main DB) |
-| `SB_TRUSTED_PROXIES` | CIDRs whose `X-Forwarded-For` headers are honoured (comma-separated). Leave empty for direct-to-internet deployments |
+| `SB_TRUSTED_PROXIES` | Every reverse proxy / CDN in front of the binary, as CIDRs or addresses (comma-separated). `X-Forwarded-For` is read right to left and the first address not on this list is the visitor's; `X-Real-IP` is not read. Leave empty for direct-to-internet deployments. See [deployment.md](deployment.md#behind-a-reverse-proxy) |
 | `SB_PUBLIC_ALLOWED_ORIGINS` | Additional origins permitted on reader-facing POSTs (comments, likes, stamps). Comma-separated, full `scheme://host[:port]` |
 | `SB_DEV` | Set to `1` to disable template and i18n caching so admin UI edits are reflected on the next request without restarting. `task dev` sets this automatically |
 | `SB_READ_HEADER_TIMEOUT` | `time.ParseDuration` value capping how long the server waits for the request line + headers (default `10s`, server mode only) |
