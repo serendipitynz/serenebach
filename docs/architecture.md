@@ -65,6 +65,8 @@ A bundled pipeline drops bot-driven noise with no per-site setup:
 3. Per-weblog banned-words list (`weblogs.spam_words`, newline-separated; lines starting with `#` are treated as comments). Matches trigger a silent reject.
 4. Per-weblog IP blacklist (`weblogs.ip_blacklist`) accepts both exact addresses and CIDR ranges (v4 + v6). Blocked IPs are silently dropped before the comment ever reaches the DB.
 
+**Size caps**: every reader-facing POST (comment / like / stamp) reads at most 64 KiB of body through `http.MaxBytesReader`. Within a comment, the body is capped at 5000 bytes, the name at 256, the email at 254 and the URL at 2048 (all after trimming whitespace). An oversized comment is redirected back to the form with the usual error message; an oversized stamp POST gets `413`. SB3 had no per-field caps, only a whole-request ceiling shared with image uploads (15 MB by default).
+
 **Cloudflare Turnstile (optional)**: set both `SB_TURNSTILE_SITEKEY` and `SB_TURNSTILE_SECRET`. When configured, the comment form renders the CF challenge widget and the POST handler verifies tokens against `challenges.cloudflare.com/turnstile/v0/siteverify`. Leaving either variable empty disables the feature entirely — no widget, no verify call, no remote dependency.
 
 Commenters can opt into a prefill cookie via the `次回のために…記憶する` checkbox on the form; that stores their name, email, and url in `sb_name` / `sb_email` / `sb_url` cookies so the next visit shows the fields already filled in.

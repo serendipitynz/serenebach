@@ -207,9 +207,28 @@ func (h *Handler) Mount(r chi.Router) {
 // browser-driven attack; spam from non-browser clients remains the
 // Turnstile + IP-blocklist + spam-words layer's job.
 func (h *Handler) MountMutations(r chi.Router) {
+	r = r.With(limitMutationBody)
 	r.Post("/entry/{key}/comment", h.commentSubmit)
 	r.Post("/entry/{key}/like", h.entryLike)
 	r.Post("/entry/{key}/stamp", h.entryStamp)
+}
+
+// mutationMaxBytes caps the whole body of a reader-facing POST. The
+// largest legitimate one is a comment: a 5000-byte body percent-encodes
+// to at most 15000 bytes, plus the author fields and a Turnstile token.
+// Without it ParseForm's own 10 MB ceiling is the only bound.
+const mutationMaxBytes = 64 << 10
+
+func limitMutationBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, mutationMaxBytes)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isBodyTooLarge(err error) bool {
+	var maxErr *http.MaxBytesError
+	return errors.As(err, &maxErr)
 }
 
 // clientIP resolves the originating client address through h.TrustedProxies.
