@@ -31,6 +31,18 @@ const commentRateWindow = 60 * time.Second
 // commentRateLimit is the max comments one IP can post within the window.
 const commentRateLimit = 3
 
+// Field caps are in bytes, matching the body cap that predates them. SB3
+// had no per-field caps, only a whole-request ceiling shared with image
+// uploads, so these are new rather than ported. The email cap is
+// RFC 5321's 254-octet address limit; the URL cap is the 2 KB that has
+// long been the safe URL length across browsers and servers.
+const (
+	maxCommentBodyBytes  = 5000
+	maxCommentNameBytes  = 256
+	maxCommentEmailBytes = 254
+	maxCommentURLBytes   = 2048
+)
+
 func (h *Handler) commentSubmit(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -238,9 +250,17 @@ func validateCommentFields(weblog *domain.Weblog, r *http.Request, fields commen
 	if fields.name == "" || fields.body == "" {
 		return tr(weblog, r, "comment.error.required"), false
 	}
-	const maxBodyLen = 5000
-	if len(fields.body) > maxBodyLen {
+	if len(fields.body) > maxCommentBodyBytes {
 		return tr(weblog, r, "comment.error.tooLong"), false
+	}
+	if len(fields.name) > maxCommentNameBytes {
+		return tr(weblog, r, "comment.error.nameTooLong"), false
+	}
+	if len(fields.email) > maxCommentEmailBytes {
+		return tr(weblog, r, "comment.error.emailTooLong"), false
+	}
+	if len(fields.url) > maxCommentURLBytes {
+		return tr(weblog, r, "comment.error.urlTooLong"), false
 	}
 	// URL allow-list: http / https / mailto only. Rejects
 	// javascript:, data:, vbscript:, etc. so a stored URL can never
