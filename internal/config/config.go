@@ -72,7 +72,7 @@ type Config struct {
 	// touches the body and the cap does not apply.
 	CSRFMultipartMaxBytes int64
 	// TrustedProxies decides which peers are allowed to set the
-	// X-Forwarded-For / X-Real-IP headers the IP blacklist, login
+	// X-Forwarded-For header the IP blacklist, login
 	// rate-limiter, and like/stamp fingerprint consult. Empty (the
 	// default) means "trust nobody — always use RemoteAddr". Configured
 	// via SB_TRUSTED_PROXIES as a comma-separated CIDR / address list.

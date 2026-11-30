@@ -17,28 +17,93 @@ func TestZeroResolverIgnoresForwardedHeaders(t *testing.T) {
 	}
 }
 
-func TestTrustedPeerHonoursXForwardedFor(t *testing.T) {
-	resolver, err := Parse("10.0.0.0/8")
+func TestTrustedPeerResolvesXForwardedForFromTheRight(t *testing.T) {
+	resolver, err := Parse("10.0.0.0/8, 172.16.0.0/12")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	r := httptest.NewRequest("GET", "/", nil)
-	r.RemoteAddr = "10.1.2.3:443"
-	r.Header.Set("X-Forwarded-For", "198.51.100.9, 10.0.0.5")
-
-	if got := resolver.From(r); got != "198.51.100.9" {
-		t.Errorf("From = %q, want leftmost XFF entry 198.51.100.9", got)
+	cases := []struct {
+		name  string
+		lines []string
+		want  string
+	}{
+		// nginx's $proxy_add_x_forwarded_for appends the peer it saw to
+		// whatever the client sent, so the leftmost value is the client's
+		// own choice and must not win.
+		{"appended to client value", []string{"198.51.100.99, 203.0.113.7"}, "203.0.113.7"},
+		{"single entry", []string{"203.0.113.7"}, "203.0.113.7"},
+		{"skips trusted hops", []string{"198.51.100.99, 203.0.113.7, 10.0.0.5, 172.18.0.3"}, "203.0.113.7"},
+		{"multiple header lines read in order", []string{"198.51.100.99", "203.0.113.7, 10.0.0.5"}, "203.0.113.7"},
+		{"invalid value left of the client is never reached", []string{"<script>, 203.0.113.7"}, "203.0.113.7"},
+		{"all hops trusted", []string{"10.0.0.9, 10.0.0.5"}, "172.18.0.2"},
+		{"no header", nil, "172.18.0.2"},
+		{"IPv4-mapped address is unmapped", []string{"::ffff:203.0.113.7"}, "203.0.113.7"},
+		{"IPv4-mapped trusted hop is skipped", []string{"203.0.113.7, ::ffff:10.0.0.5"}, "203.0.113.7"},
+		{"zone is dropped", []string{"fe80::1%eth0"}, "fe80::1"},
+		{"IPv6 client", []string{"2001:db8::7, 10.0.0.5"}, "2001:db8::7"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.RemoteAddr = "172.18.0.2:443"
+			for _, line := range tc.lines {
+				r.Header.Add("X-Forwarded-For", line)
+			}
+			if got := resolver.From(r); got != tc.want {
+				t.Errorf("From = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
-func TestTrustedPeerFallsBackToXRealIP(t *testing.T) {
+func TestTrustedPeerFallsBackToPeerOnInvalidForwardedValue(t *testing.T) {
+	resolver, _ := Parse("10.0.0.0/8")
+	cases := []struct {
+		name string
+		xff  string
+	}{
+		{"not an address", "not-an-ip"},
+		{"address with port", "203.0.113.7:1234"},
+		{"bracketed IPv6", "[2001:db8::7]"},
+		{"empty value", ""},
+		{"trailing comma", "203.0.113.7,"},
+		{"empty element", "203.0.113.7, , 10.0.0.5"},
+		{"invalid behind a trusted hop", "203.0.113.7, bogus, 10.0.0.5"},
+		{"markup", "<b>203.0.113.7</b>"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.RemoteAddr = "10.1.2.3:443"
+			r.Header.Set("X-Forwarded-For", tc.xff)
+			if got := resolver.From(r); got != "10.1.2.3" {
+				t.Errorf("From = %q, want peer 10.1.2.3", got)
+			}
+		})
+	}
+}
+
+func TestTrustedPeerIgnoresXRealIP(t *testing.T) {
+	// A proxy that does not set X-Real-IP passes the client's value
+	// through, and the request does not say which happened.
 	resolver, _ := Parse("127.0.0.1")
 	r := httptest.NewRequest("GET", "/", nil)
 	r.RemoteAddr = "127.0.0.1:8080"
 	r.Header.Set("X-Real-IP", "198.51.100.42")
 
-	if got := resolver.From(r); got != "198.51.100.42" {
-		t.Errorf("From = %q, want 198.51.100.42 from X-Real-IP", got)
+	if got := resolver.From(r); got != "127.0.0.1" {
+		t.Errorf("From = %q, want peer 127.0.0.1 (X-Real-IP must be ignored)", got)
+	}
+}
+
+func TestTrustedIPv4MappedPeer(t *testing.T) {
+	resolver, _ := Parse("127.0.0.1")
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "[::ffff:127.0.0.1]:8080"
+	r.Header.Set("X-Forwarded-For", "203.0.113.7")
+
+	if got := resolver.From(r); got != "203.0.113.7" {
+		t.Errorf("From = %q, want 203.0.113.7 (mapped loopback peer is trusted)", got)
 	}
 }
 
