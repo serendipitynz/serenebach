@@ -161,6 +161,10 @@ func makeCommentRedirect(w http.ResponseWriter, r *http.Request, siteBack string
 func (h *Handler) screenCommentSubmission(w http.ResponseWriter, r *http.Request, weblog *domain.Weblog, redirectBack func(string)) (commentFields, bool) {
 	_ = w // redirect helpers own w
 	if err := r.ParseForm(); err != nil {
+		if isBodyTooLarge(err) {
+			redirectBack(tr(weblog, r, "comment.error.tooLong"))
+			return commentFields{}, false
+		}
 		redirectBack(tr(weblog, r, "comment.error.parseForm"))
 		return commentFields{}, false
 	}
