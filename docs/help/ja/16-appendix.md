@@ -91,7 +91,7 @@ sqlite3 /var/lib/serenebach/blog.db ".backup /backup/blog.db"
 | `SB_ANALYTICS_RETENTION_DAYS` | アクセス解析データの保持日数 |
 | `SB_AI_SECRET` | AI 設定の API キー暗号化に使う秘密値 |
 | `SB_MCP_AUDIT_DB` | MCP の書き込み監査ログを別 SQLite ファイルに分けたい場合のパス |
-| `SB_TRUSTED_PROXIES` | リバースプロキシ配下で `X-Forwarded-For` を信頼する CIDR 一覧 (カンマ区切り) |
+| `SB_TRUSTED_PROXIES` | 前段にあるリバースプロキシ・CDN をすべて並べた CIDR 一覧 (カンマ区切り)。`X-Forwarded-For` を右から見て、この一覧に含まれない最初のアドレスを訪問者の IP とします |
 | `SB_PUBLIC_ALLOWED_ORIGINS` | 公開側 POST (コメント、いいね、スタンプ) で受け付ける追加オリジン |
 
 現在の設定値の一部は、管理画面の設定ページでも確認できます。

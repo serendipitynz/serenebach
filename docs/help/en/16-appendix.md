@@ -91,7 +91,7 @@ The image and template directories can be backed up with a regular file copy or 
 | `SB_ANALYTICS_RETENTION_DAYS` | How many days of analytics to keep |
 | `SB_AI_SECRET` | Master secret for encrypting AI configuration API keys |
 | `SB_MCP_AUDIT_DB` | Path to a separate SQLite file for the MCP write-tool audit log |
-| `SB_TRUSTED_PROXIES` | CIDRs whose `X-Forwarded-For` headers are honoured (comma-separated) |
+| `SB_TRUSTED_PROXIES` | Every reverse proxy / CDN in front of the binary, as CIDRs (comma-separated). The visitor's IP is the rightmost `X-Forwarded-For` address not on this list |
 | `SB_PUBLIC_ALLOWED_ORIGINS` | Additional origins permitted on reader-facing POSTs (comments, likes, stamps) |
 
 The admin Settings screen surfaces some of these values for reference.

@@ -82,6 +82,8 @@ docker run -d -p 8080:8080 -v serenebach-data:/home/nonroot/data ghcr.io/serendi
 
 本番運用では `latest` よりもリリースタグ固定を推奨します。QNAP Container Station / VPS での構成例は [docs/deployment.md](docs/deployment.md) を参照してください。
 
+リバースプロキシや CDN の後ろで動かすときは、前段にあるプロキシをすべて `SB_TRUSTED_PROXIES` に書いてください。訪問者の IP (ログイン試行の制限、コメントの IP ブロックリスト、いいね・スタンプで使います) は、`X-Forwarded-For` を右から見て、この一覧に含まれない最初のアドレスになります。`X-Real-IP` は読みません。詳しくは [Behind a reverse proxy](docs/deployment.md#behind-a-reverse-proxy) を参照してください。
+
 ## 品質チェック
 
 CI でも push / PR ごとに同じコマンドが走ります:

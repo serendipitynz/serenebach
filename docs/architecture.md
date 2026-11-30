@@ -44,7 +44,7 @@ This is belt-and-suspenders with `SameSite=Lax` on every cookie we set: the cook
 
 For reader-facing POSTs (comments, likes, stamps), an additional **same-origin guard** rejects requests whose `Origin` / `Referer` header doesn't match the configured base URL or `SB_PUBLIC_ALLOWED_ORIGINS`. This makes embed-from-anywhere XSRF attempts fail even if a token leaks.
 
-Reverse-proxy deployments should set `SB_TRUSTED_PROXIES` so the analytics layer accepts forwarded headers from the proxy and not from arbitrary clients.
+Reverse-proxy deployments should set `SB_TRUSTED_PROXIES` to every proxy in front of the binary. `internal/clientip` reads `X-Forwarded-For` only when the connecting peer is on that list, walks it from the right past the listed proxies, and takes the first address that is not on it; a value that does not parse as an IP falls back to the peer. An entry is never taken for its position alone — the leftmost one in particular — because proxies such as nginx append to whatever the client sent, and `X-Real-IP` is not read, because nothing shows whether a proxy set it. The resolved IP feeds the login attempt limit, the comment blocklist and rate limit, the stored comment IP, and like/stamp dedup.
 
 ## Comments and anti-spam
 

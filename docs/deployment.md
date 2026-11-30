@@ -10,6 +10,16 @@ The default. Deploy on a VPS, Fly.io, Pikapods, a Raspberry Pi, etc. Supervise w
 ./serenebach --addr=:8080 --db=/var/lib/serenebach/blog.db
 ```
 
+### Behind a reverse proxy
+
+The visitor's IP keys the admin login attempt limit, the comment IP blocklist and per-IP comment limit, the IP shown on moderated comments, and like/stamp duplicate detection. Behind a reverse proxy the connection comes from the proxy, so the visitor's IP has to be read from `X-Forwarded-For`, and `SB_TRUSTED_PROXIES` says whose `X-Forwarded-For` to believe.
+
+- **List every proxy the request passes through** in `SB_TRUSTED_PROXIES` (comma-separated CIDRs or addresses). Serene Bach reads `X-Forwarded-For` from right to left, skips the addresses on that list, and takes the first address that is not on it as the visitor's. For CDN → nginx → container, that is the CDN's published ranges, the address nginx connects from, and nothing else.
+- **A proxy left off the list becomes the visitor.** Every request then appears to come from that proxy, so all visitors share one IP: a burst of failed logins for a name blocks it for everyone, and blocking that IP blocks every commenter.
+- **The proxy must send `X-Forwarded-For`.** nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (see the nginx example under [VPS with Docker](#vps-with-docker)). Caddy's `reverse_proxy` and Apache's `mod_proxy` send it by default. `X-Real-IP` is not read: whether a proxy set it or passed the client's own value through cannot be told from the request. An nginx configuration that sets only `X-Real-IP` needs the `X-Forwarded-For` line added.
+- If the entry reached is not a valid IP address (for example one carrying a port), the address of the proxy that connected is used instead.
+- Leave `SB_TRUSTED_PROXIES` empty when the binary faces the internet directly, and for CGI. Forwarded headers are then ignored.
+
 ## Docker
 
 A `Dockerfile` and `docker-compose.yml` are provided for containerized deployments.
@@ -76,8 +86,8 @@ services:
     # environment:
     #   Set only when you use AI writing assists.
     #   SB_AI_SECRET: "replace-with-a-long-random-secret"
-    #   Set when Serene Bach is behind a reverse proxy and you want
-    #   analytics to honour X-Forwarded-For from that proxy.
+    #   Set when Serene Bach is behind a reverse proxy, listing every
+    #   proxy in front of it (see "Behind a reverse proxy").
     #   SB_TRUSTED_PROXIES: "127.0.0.1/32"
     restart: unless-stopped
 
@@ -209,7 +219,7 @@ Operational checklist:
 - Run `docker compose pull && docker compose up -d` when upgrading to a new tag.
 - Back up `/opt/serenebach/data` before upgrades.
 - Set the site base URL in the admin UI to the HTTPS URL.
-- Keep `SB_TRUSTED_PROXIES` limited to the proxy addresses that actually sit in front of the container.
+- Keep `SB_TRUSTED_PROXIES` limited to the proxy addresses that actually sit in front of the container, and include all of them — a CDN in front of nginx adds its ranges too (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
   - Inside Docker, this is usually the bridge network CIDR (e.g. `172.16.0.0/12`), not `127.0.0.1/32`.
   - Use `127.0.0.1/32` only for host-network or non-container deployments.
 - Leave `SB_AI_SECRET` unset unless AI writing assists are needed; setting it later enables the AI UI without changing the image.
@@ -245,7 +255,7 @@ The admin login allows 5 failed attempts per client IP and login name within 15 
 
 Each attempt is recorded before its password is checked, so the limit also holds for attempts sent at the same time: no more than 5 of them reach the password check. A refused attempt is not recorded and does not extend the wait. If the database cannot record an attempt (for example because the disk is full), the login is refused with a server error rather than let through unlimited; signing in would fail in that state anyway, since sessions are stored in the same database.
 
-Behind a reverse proxy, set `SB_TRUSTED_PROXIES` so the limit sees the visitor's IP rather than the proxy's; otherwise every visitor shares one IP and a burst of failures for a name blocks it for everyone.
+Behind a reverse proxy, set `SB_TRUSTED_PROXIES` to every proxy in front of the binary so the limit sees the visitor's IP rather than the proxy's; otherwise every visitor shares one IP and a burst of failures for a name blocks it for everyone. See [Behind a reverse proxy](#behind-a-reverse-proxy).
 
 ### Speeding up admin static assets in CGI mode
 
@@ -301,4 +311,4 @@ The same rebuild is available from the admin UI at **`/admin/rebuild`**: a singl
 
 Run the binary as a long-lived HTTP server behind a reverse proxy / CDN, but periodically run `task build-site` to keep a static snapshot ready. Public reads can hit the snapshot via the CDN; the dynamic backend handles the admin UI, comment submissions, MCP, and writes that need fresh DB state.
 
-When deploying behind a reverse proxy, set `SB_TRUSTED_PROXIES` to the proxy's IP range so `X-Forwarded-For` is honoured for the first-party analytics dedup.
+When deploying behind a reverse proxy or CDN, set `SB_TRUSTED_PROXIES` to every proxy in front of the binary so `X-Forwarded-For` yields the visitor's IP (see [Behind a reverse proxy](#behind-a-reverse-proxy)).

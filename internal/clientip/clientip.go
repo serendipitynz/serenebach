@@ -3,7 +3,7 @@
 // configured trusted-proxy list.
 //
 // Without this, anyone able to reach the binary directly can spoof the
-// X-Forwarded-For / X-Real-IP headers and bypass the IP blacklist, evade
+// X-Forwarded-For header and bypass the IP blacklist, evade
 // the comment rate-limit, or impersonate another reader's like/stamp
 // fingerprint. Operators behind a known proxy (Cloudflare, nginx,
 // Caddy) opt in via SB_TRUSTED_PROXIES; everyone else gets RemoteAddr.
@@ -61,28 +61,50 @@ func parseEntry(entry string) (netip.Prefix, error) {
 	return netip.PrefixFrom(addr, bits), nil
 }
 
-// From returns the client IP for the request. When the immediate peer
-// (r.RemoteAddr) is on the trusted list, the leftmost X-Forwarded-For
-// entry wins, then X-Real-IP; otherwise RemoteAddr is the answer
-// regardless of forwarded headers. Result is always portless and may
-// be empty if the request carried no usable address.
+// From returns the client IP for the request. Forwarded headers are
+// consulted only when the immediate peer (r.RemoteAddr) is trusted; the
+// result is then the rightmost X-Forwarded-For entry that is not itself
+// a trusted proxy. The peer's own address is returned when the header is
+// absent, when every entry is trusted, or when an entry examined before
+// reaching an untrusted one is not a valid IP. Result is always portless
+// and may be empty if the request carried no usable address.
+//
+// The header is read right to left because proxies such as nginx's
+// $proxy_add_x_forwarded_for append to whatever the client sent: only
+// the entries added by trusted proxies are reliable, and the leftmost
+// one is whatever the client chose to write. X-Real-IP is deliberately
+// ignored — nothing in the request says whether a proxy set it or passed
+// the client's value through.
 func (r Resolver) From(req *http.Request) string {
 	peer := remoteHost(req.RemoteAddr)
 	if !r.trusts(peer) {
 		return peer
 	}
-	if v := req.Header.Get("X-Forwarded-For"); v != "" {
-		if idx := strings.IndexByte(v, ','); idx > 0 {
-			v = v[:idx]
+	hops := forwardedHops(req.Header.Values("X-Forwarded-For"))
+	for i := len(hops) - 1; i >= 0; i-- {
+		addr, err := netip.ParseAddr(hops[i])
+		if err != nil {
+			return peer
 		}
-		if v = strings.TrimSpace(v); v != "" {
-			return v
+		addr = addr.Unmap().WithZone("")
+		if !r.trustsAddr(addr) {
+			return addr.String()
 		}
-	}
-	if v := strings.TrimSpace(req.Header.Get("X-Real-IP")); v != "" {
-		return v
 	}
 	return peer
+}
+
+// forwardedHops flattens every X-Forwarded-For line into one ordered list;
+// RFC 9110 lets a proxy add a second header line instead of appending to
+// the first, and the combined value is the lines joined in order.
+func forwardedHops(lines []string) []string {
+	var hops []string
+	for _, line := range lines {
+		for _, hop := range strings.Split(line, ",") {
+			hops = append(hops, strings.TrimSpace(hop))
+		}
+	}
+	return hops
 }
 
 func (r Resolver) trusts(host string) bool {
@@ -93,8 +115,16 @@ func (r Resolver) trusts(host string) bool {
 	if err != nil {
 		return false
 	}
+	return r.trustsAddr(addr.Unmap().WithZone(""))
+}
+
+// trustsAddr expects an unmapped address and also tries its IPv4-mapped
+// form, so a proxy listed as "::ffff:127.0.0.1" or "::ffff:0:0/96" keeps
+// matching after callers unmap the peer and the forwarded hops.
+func (r Resolver) trustsAddr(addr netip.Addr) bool {
+	mapped := netip.AddrFrom16(addr.As16())
 	for _, p := range r.trusted {
-		if p.Contains(addr) {
+		if p.Contains(addr) || p.Contains(mapped) {
 			return true
 		}
 	}
