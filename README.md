@@ -82,6 +82,8 @@ Available tags:
 
 For production, prefer a pinned release tag over `latest`. See [docs/deployment.md](docs/deployment.md) for QNAP Container Station and VPS deployment examples.
 
+Behind a reverse proxy or CDN, list every proxy in front of the binary in `SB_TRUSTED_PROXIES`. The visitor's IP (used by the login attempt limit, the comment IP blocklist and likes/stamps) is the rightmost `X-Forwarded-For` address that is not on that list; `X-Real-IP` is not read. See [Behind a reverse proxy](docs/deployment.md#behind-a-reverse-proxy).
+
 ## Quality checks
 
 CI runs the same checks on every push and pull request:
