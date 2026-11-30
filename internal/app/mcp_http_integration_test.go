@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,8 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/serendipitynz/serenebach/internal/app"
+	"github.com/serendipitynz/serenebach/internal/domain"
 )
 
 // postMCP issues a JSON-RPC POST to /mcp with optional Bearer token.
@@ -163,6 +166,48 @@ func TestMCPHTTPCallListEntries(t *testing.T) {
 	text := content[0].(map[string]any)["text"].(string)
 	if !strings.Contains(text, `"entries"`) {
 		t.Errorf("response text should be a JSON object with `entries`; got %q", text)
+	}
+}
+
+func TestMCPHTTPGetEntryDraftByScope(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+	cookies := login(t, a.Handler(), "admin", "changeme")
+	readToken, _ := issueMCPToken(t, a, cookies, "draft-probe-read")
+	writeToken, _ := issueMCPTokenWithScope(t, a, cookies, "draft-probe-write", "write")
+	draftID, err := a.Store.CreateEntry(context.Background(), domain.Entry{
+		WID: 1, AuthorID: 1, Title: "Unpublished draft", Slug: "unpublished-draft",
+		Body: "secret", Format: "html", Status: domain.EntryDraft, PostedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("CreateEntry: %v", err)
+	}
+
+	getEntry := func(token string, args map[string]any) (bool, string) {
+		t.Helper()
+		w := postMCP(t, a.Handler(), token, map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": "get_entry", "arguments": args},
+		})
+		if w.Code != http.StatusOK {
+			t.Fatalf("tools/call status = %d; body=%s", w.Code, w.Body.String())
+		}
+		var resp map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		result := resp["result"].(map[string]any)
+		isErr, _ := result["isError"].(bool)
+		return isErr, result["content"].([]any)[0].(map[string]any)["text"].(string)
+	}
+
+	for _, args := range []map[string]any{{"id": draftID}, {"slug": "unpublished-draft"}} {
+		if isErr, text := getEntry(readToken, args); !isErr || text != "entry not found" {
+			t.Errorf("read token %v: isError=%v text=%q, want entry not found", args, isErr, text)
+		}
+		if isErr, text := getEntry(writeToken, args); isErr || !strings.Contains(text, `"status": "draft"`) {
+			t.Errorf("write token %v: isError=%v text=%q, want the draft", args, isErr, text)
+		}
 	}
 }
 
