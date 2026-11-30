@@ -6,6 +6,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/serendipitynz/serenebach/internal/app"
+	"github.com/serendipitynz/serenebach/internal/auth"
 )
 
 // /admin preview mode: `__sb_preview=1` unlocks drafts and closed
@@ -121,5 +124,125 @@ func TestPreviewTemplateOverrideRequiresAdminSession(t *testing.T) {
 	}
 	if got := w.Header().Get("Cache-Control"); !strings.Contains(got, "no-store") {
 		t.Errorf("template preview response missing no-store: %q", got)
+	}
+}
+
+// insertPreviewUser adds a user whose password is "secret" and returns
+// its id. role follows domain.Role: 1 admin, 2 power, 3 regular.
+func insertPreviewUser(t *testing.T, a *app.App, name string, role int) int64 {
+	t.Helper()
+	hash, err := auth.HashPassword("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.DB.Exec(`INSERT INTO users (wid, name, display_name, email, password_hash, role, created_at, updated_at, list_visible, description_format)
+		VALUES (1, ?, ?, '', ?, ?, strftime('%s','now'), strftime('%s','now'), 1, 'html')`, name, name, hash, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	return id
+}
+
+func insertPreviewEntry(t *testing.T, a *app.App, authorID int64, title string, status int) int64 {
+	t.Helper()
+	res, err := a.DB.Exec(`
+		INSERT INTO entries (wid, author_id, category_id, title, body, more, format, status, posted_at, created_at, updated_at)
+		VALUES (1, ?, 0, ?, '<p>x</p>', '', '', ?, strftime('%s','now'), strftime('%s','now'), strftime('%s','now'))`,
+		authorID, title, status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	return id
+}
+
+// TestPreviewDraftLimitedToEditors pins the draft preview to the admin
+// edit-screen rule (domain.User.CanEditEntry): a regular author previews
+// only their own unpublished entries, and gets the ordinary 404 / 410 for
+// anyone else's, while power and admin users preview every entry.
+func TestPreviewDraftLimitedToEditors(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+	const adminID = 1
+	regularID := insertPreviewUser(t, a, "regular", 3)
+	insertPreviewUser(t, a, "power", 2)
+
+	adminDraft := insertPreviewEntry(t, a, adminID, "ADMIN-DRAFT", 0)
+	adminClosed := insertPreviewEntry(t, a, adminID, "ADMIN-CLOSED", -1)
+	ownDraft := insertPreviewEntry(t, a, regularID, "REGULAR-DRAFT", 0)
+	ownClosed := insertPreviewEntry(t, a, regularID, "REGULAR-CLOSED", -1)
+
+	jars := map[string][]*http.Cookie{
+		"regular": login(t, a.Handler(), "regular", "secret"),
+		"power":   login(t, a.Handler(), "power", "secret"),
+		"admin":   login(t, a.Handler(), "admin", "changeme"),
+	}
+	cases := []struct {
+		user  string
+		entry int64
+		title string
+		want  int
+	}{
+		{"regular", adminDraft, "ADMIN-DRAFT", http.StatusNotFound},
+		{"regular", adminClosed, "ADMIN-CLOSED", http.StatusGone},
+		{"regular", ownDraft, "REGULAR-DRAFT", http.StatusOK},
+		{"regular", ownClosed, "REGULAR-CLOSED", http.StatusOK},
+		{"power", adminDraft, "ADMIN-DRAFT", http.StatusOK},
+		{"power", adminClosed, "ADMIN-CLOSED", http.StatusOK},
+		{"admin", ownDraft, "REGULAR-DRAFT", http.StatusOK},
+		{"admin", ownClosed, "REGULAR-CLOSED", http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.user+" "+tc.title, func(t *testing.T) {
+			w := authedGET(t, a.Handler(), "/entry/"+itoa(int(tc.entry))+"/?__sb_preview=1", jars[tc.user])
+			if w.Code != tc.want {
+				t.Fatalf("status = %d, want %d", w.Code, tc.want)
+			}
+			if tc.want == http.StatusOK && !strings.Contains(w.Body.String(), tc.title) {
+				t.Errorf("preview body missing %q", tc.title)
+			}
+			if tc.want != http.StatusOK && strings.Contains(w.Body.String(), tc.title) {
+				t.Errorf("rejected preview leaked %q", tc.title)
+			}
+		})
+	}
+}
+
+// TestPreviewTemplateOverrideRequiresDesignRole limits __sb_template to
+// users who can reach the /admin/templates screens that link to it.
+func TestPreviewTemplateOverrideRequiresDesignRole(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+	insertPreviewUser(t, a, "regular", 3)
+	insertPreviewUser(t, a, "power", 2)
+
+	marker := "DESIGN-ROLE-PREVIEW-TEMPLATE-MARKER"
+	body := "<!doctype html>\n<html>\n<body>\n" + marker + "\n" +
+		"<!-- BEGIN entry -->\n<h2>{entry_title}</h2>\n<!-- END entry -->\n" +
+		"</body>\n</html>\n"
+	res, err := a.DB.ExecContext(context.Background(), `
+		INSERT INTO templates (wid, name, main_body, css, created_at, updated_at)
+		VALUES (1, 'preview-candidate', ?, '', strftime('%s','now'), strftime('%s','now'))`, body)
+	if err != nil {
+		t.Fatalf("insert template: %v", err)
+	}
+	id, _ := res.LastInsertId()
+	path := "/?__sb_template=" + itoa(int(id))
+
+	w := authedGET(t, a.Handler(), path, login(t, a.Handler(), "regular", "secret"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("regular status = %d, want 200", w.Code)
+	}
+	if strings.Contains(w.Body.String(), marker) {
+		t.Errorf("regular user's template override took effect")
+	}
+
+	w = authedGET(t, a.Handler(), path, login(t, a.Handler(), "power", "secret"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("power status = %d, want 200", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), marker) {
+		t.Errorf("power user's template override did not take effect")
 	}
 }
