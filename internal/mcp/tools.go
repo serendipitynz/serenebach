@@ -68,7 +68,7 @@ func allToolDescriptors() []toolDescriptor {
 		},
 		{
 			Name:        "get_entry",
-			Description: "Fetch one entry by numeric id or URL slug. Returns the full body (raw — format field tells the renderer which syntax it's in).",
+			Description: "Fetch one entry by numeric id or URL slug. Returns the full body (raw — format field tells the renderer which syntax it's in). Read-scoped tokens see published entries only; drafts and closed entries come back as \"entry not found\".",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -323,22 +323,36 @@ func (s *Server) toolGetEntry(ctx context.Context, raw json.RawMessage) (string,
 	if args.ID == 0 && args.Slug == "" {
 		return "", errors.New("either id or slug is required")
 	}
+	// Read scope promises published entries only, matching list_entries
+	// and search_entries. An unpublished entry is reported as missing
+	// rather than forbidden so sequential ids reveal nothing about which
+	// drafts exist. Write scope (and stdio) keeps drafts readable so an
+	// AI can revise the drafts it writes. Entries in a hidden category
+	// stay readable: their permalinks are public, and search_entries
+	// already returns them.
+	canReadUnpublished := authFromContext(ctx).Scope.CanWrite()
+	visible := func(e *domain.Entry, err error) (*domain.Entry, error) {
+		if err == nil && !canReadUnpublished && e.Status != domain.EntryPublished {
+			return nil, repo.ErrNotFound
+		}
+		return e, err
+	}
 	var entry *domain.Entry
 	var err error
 	n, perr := strconv.ParseInt(args.Slug, 10, 64)
 	switch {
 	case args.ID > 0:
-		entry, err = s.Store.EntryByID(ctx, s.WID, args.ID)
+		entry, err = visible(s.Store.EntryByID(ctx, s.WID, args.ID))
 	case perr == nil && n > 0:
 		// args.Slug is numeric — try the id form first so authors can
 		// paste either form. Fall back to slug lookup if no entry with
 		// that id exists (the slug may itself look numeric).
-		entry, err = s.Store.EntryByID(ctx, s.WID, n)
+		entry, err = visible(s.Store.EntryByID(ctx, s.WID, n))
 		if errors.Is(err, repo.ErrNotFound) {
-			entry, err = s.Store.EntryBySlug(ctx, s.WID, args.Slug)
+			entry, err = visible(s.Store.EntryBySlug(ctx, s.WID, args.Slug))
 		}
 	default:
-		entry, err = s.Store.EntryBySlug(ctx, s.WID, args.Slug)
+		entry, err = visible(s.Store.EntryBySlug(ctx, s.WID, args.Slug))
 	}
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
