@@ -30,7 +30,7 @@ func (h *Handler) entry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	preview := previewFromRequest(r)
+	preview := previewFromRequest(r).forEntry(entry.AuthorID)
 
 	if redirectIDFormToSlug(w, r, entry, viaID) {
 		return
@@ -119,10 +119,9 @@ func redirectIDFormToSlug(w http.ResponseWriter, r *http.Request, entry *domain.
 }
 
 // entryStatusVisible enforces the 404 / 410 contract for the entry
-// page. Preview-authorised admins see drafts and closed entries as
-// they'd render once published; anonymous requests keep the strict
-// contract. previewFromRequest already collapses the flag to false
-// for unauthenticated callers.
+// page. A viewer who may edit the entry and asked for a preview sees
+// drafts and closed entries as they'd render once published; everyone
+// else keeps the strict contract.
 func entryStatusVisible(w http.ResponseWriter, r *http.Request, status domain.EntryStatus, preview previewOverride) bool {
 	switch status {
 	case domain.EntryPublished:
@@ -144,7 +143,7 @@ func entryStatusVisible(w http.ResponseWriter, r *http.Request, status domain.En
 
 // resolveEntryTemplate picks the template for a single-entry permalink.
 // Priority mirrors SB3:
-//  1. preview override (admin-only; equivalent to SB3's tid param)
+//  1. preview override (design-capable users; equivalent to SB3's tid param)
 //  2. entry's main category template pin
 //  3. active template
 //

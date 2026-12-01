@@ -26,7 +26,12 @@ A draft entry can also be previewed against a not-yet-active template — useful
 
 ## Who can use it
 
-Preview is available only to logged-in admin users. Following a preview URL while signed out won't reveal drafts or unpublished templates.
+Preview is available only to signed-in admin users, and what each user can preview depends on their role.
+
+- A draft or unpublished entry can be previewed only by users who can edit it: Regular users preview their own entries, while Power and Admin users preview any entry. Anyone else following the preview URL gets the same response as the public page — not found for a draft, gone for an unpublished entry.
+- Template preview is limited to Power and Admin users, who can manage the design.
+
+Following a preview URL while signed out won't reveal drafts or unused templates.
 
 Preview pages are flagged so search engines won't index them, and they aren't included in static rebuild output.
 
