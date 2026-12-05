@@ -90,11 +90,11 @@ func (h *Handler) profileSave(w http.ResponseWriter, r *http.Request) {
 	updated.Description = r.PostFormValue("description")
 	updated.DescriptionFormat = normaliseDescriptionFormat(r.PostFormValue("description_format"))
 	updated.ListVisible = r.PostFormValue("list_visible") == "on"
-	// Role is never read from the profile form — users can't
-	// self-promote or self-demote. The existing row's role stays
-	// put across the save.
+	// Role is never read from the profile form, and UpdateUserProfile
+	// does not write role or sort_order at all: `existing` was loaded
+	// before the body arrived, so its role may already be stale.
 
-	if err := h.Store.UpdateUser(r.Context(), updated); err != nil {
+	if err := h.Store.UpdateUserProfile(r.Context(), updated); err != nil {
 		if errors.Is(err, repo.ErrUserNameInUse) {
 			h.renderProfileForm(w, r, updated, tr(r, "profile.form.error.nameInUse"), "")
 			return
