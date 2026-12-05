@@ -150,6 +150,10 @@ func (h *Handler) serveLegacyCategoryRedirect(w http.ResponseWriter, r *http.Req
 
 func serveLegacyArchiveRedirect(w http.ResponseWriter, r *http.Request, q url.Values) {
 	cond := q.Get("cond")
+	if !isASCIIDigits(cond) {
+		http.NotFound(w, r)
+		return
+	}
 	switch len(cond) {
 	case 4:
 		http.Redirect(w, r, root(r)+"/archive/"+cond+"/", http.StatusMovedPermanently)
@@ -166,11 +170,12 @@ func serveLegacyArchiveRedirect(w http.ResponseWriter, r *http.Request, q url.Va
 // guaranteed. Imported templates that emit {site_cgi}?mode=user&pid=N
 // still land somewhere useful.
 func serveLegacyUserRedirect(w http.ResponseWriter, r *http.Request, q url.Values) {
-	if pid := q.Get("pid"); pid != "" {
-		http.Redirect(w, r, root(r)+"/profile/"+pid+"/", http.StatusMovedPermanently)
+	pid, ok := legacyPassthroughID(q.Get("pid"))
+	if !ok {
+		http.NotFound(w, r)
 		return
 	}
-	http.NotFound(w, r)
+	http.Redirect(w, r, root(r)+"/profile/"+pid+"/", http.StatusMovedPermanently)
 }
 
 // serveLegacyCommentRedirect forwards SB3's comment-form URLs. We keep
@@ -180,8 +185,8 @@ func serveLegacyUserRedirect(w http.ResponseWriter, r *http.Request, q url.Value
 // collateral. 307 preserves the POST body + method so the canonical
 // commentSubmit handler still owns CSRF / Turnstile / spam checks.
 func serveLegacyCommentRedirect(w http.ResponseWriter, r *http.Request, q url.Values) {
-	eid := q.Get("eid")
-	if eid == "" {
+	eid, ok := legacyPassthroughID(q.Get("eid"))
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -190,6 +195,31 @@ func serveLegacyCommentRedirect(w http.ResponseWriter, r *http.Request, q url.Va
 		return
 	}
 	http.Redirect(w, r, root(r)+"/entry/"+eid+"/#comment-form", http.StatusMovedPermanently)
+}
+
+// legacyPassthroughID returns raw re-serialised as a positive decimal
+// integer. The id passthroughs splice it into a path that http.Redirect
+// then path.Clean()s, so anything other than digits could climb out of
+// the /profile/ or /entry/ prefix (`../../\evil.example` ends up as an
+// off-site Location).
+func legacyPassthroughID(raw string) (string, bool) {
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return "", false
+	}
+	return strconv.FormatInt(id, 10), true
+}
+
+func isASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *Handler) redirectLegacyEntryID(w http.ResponseWriter, r *http.Request, eid string) {

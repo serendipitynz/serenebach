@@ -126,44 +126,59 @@ func TestLegacyCGIRedirectsPerMode(t *testing.T) {
 	}
 
 	cases := []struct {
+		method   string
 		path     string
 		wantCode int
 		wantLoc  string
 	}{
-		{"/sb.cgi?mode=entry&eid=42", 301, "/entry/199/"},
-		{"/sb.cgi?mode=entry&eid=9999", 404, ""},
-		{"/sb.cgi?mode=category&cid=7", 301, "/category/88/"},
-		{"/sb.cgi?mode=category&cid=9999", 404, ""},
-		{"/sb.cgi?mode=archive&cond=2026", 301, "/archive/2026/"},
-		{"/sb.cgi?mode=archive&cond=202604", 301, "/archive/2026/04/"},
-		{"/sb.cgi?mode=user&pid=1", 301, "/profile/1/"},
-		{"/sb.cgi?mode=comment&eid=5", 301, "/entry/5/#comment-form"},
+		{"GET", "/sb.cgi?mode=entry&eid=42", 301, "/entry/199/"},
+		{"GET", "/sb.cgi?mode=entry&eid=9999", 404, ""},
+		{"GET", "/sb.cgi?mode=category&cid=7", 301, "/category/88/"},
+		{"GET", "/sb.cgi?mode=category&cid=9999", 404, ""},
+		{"GET", "/sb.cgi?mode=archive&cond=2026", 301, "/archive/2026/"},
+		{"GET", "/sb.cgi?mode=archive&cond=202604", 301, "/archive/2026/04/"},
+		{"GET", "/sb.cgi?mode=user&pid=1", 301, "/profile/1/"},
+		{"GET", "/sb.cgi?mode=comment&eid=5", 301, "/entry/5/#comment-form"},
 		// Search: legacy `mode=search&q=…` and the SB3 native
 		// `?search=…` (no mode) both 301 to the modern /search route.
 		// Empty term still forwards so the visitor lands on /search
 		// guidance, not the home page.
-		{"/sb.cgi?mode=search&q=hi", 301, "/search?q=hi"},
-		{"/sb.cgi?mode=search&search=%E6%9D%B1%E4%BA%AC", 301, "/search?q=%E6%9D%B1%E4%BA%AC"},
-		{"/sb.cgi?mode=search", 301, "/search"},
-		{"/sb.cgi?search=hi", 301, "/search?q=hi"},
-		{"/sb.cgi?mode=", 301, "/"},
+		{"GET", "/sb.cgi?mode=search&q=hi", 301, "/search?q=hi"},
+		{"GET", "/sb.cgi?mode=search&search=%E6%9D%B1%E4%BA%AC", 301, "/search?q=%E6%9D%B1%E4%BA%AC"},
+		{"GET", "/sb.cgi?mode=search", 301, "/search"},
+		{"GET", "/sb.cgi?search=hi", 301, "/search?q=hi"},
+		{"GET", "/sb.cgi?mode=", 301, "/"},
 		// Mode-less external permalinks (SB3 permalink() output).
-		{"/sb.cgi?eid=42", 301, "/entry/199/"},
-		{"/sb.cgi?cid=7", 301, "/category/88/"},
-		{"/sb.cgi?month=202604", 301, "/archive/2026/04/"},
+		{"GET", "/sb.cgi?eid=42", 301, "/entry/199/"},
+		{"GET", "/sb.cgi?cid=7", 301, "/category/88/"},
+		{"GET", "/sb.cgi?month=202604", 301, "/archive/2026/04/"},
 		// search wins over eid in modeless form (SB3 sequential mode
 		// assignment makes srch the last and therefore winning mode).
-		{"/sb.cgi?eid=42&search=foo", 301, "/search?q=foo"},
+		{"GET", "/sb.cgi?eid=42&search=foo", 301, "/search?q=foo"},
+		{"POST", "/sb.cgi?mode=comment&eid=5", 307, "/entry/5/comment"},
+		// The id passthroughs and the archive cond are spliced into a
+		// path that http.Redirect cleans, so a non-numeric value could
+		// climb out of the prefix and leave `/\evil.example/` behind,
+		// which browsers read as an off-site URL.
+		{"GET", "/sb.cgi?mode=user&pid=..%2F..%2F%5Cevil.example", 404, ""},
+		{"GET", "/sb.cgi?mode=comment&eid=..%2F..%2F%5Cevil.example", 404, ""},
+		{"POST", "/sb.cgi?mode=comment&eid=..%2F..%2F%5Cevil.example", 404, ""},
+		{"GET", "/sb.cgi?mode=archive&cond=..%2F%5Cab", 404, ""},
+		{"GET", "/sb.cgi?mode=user&pid=0", 404, ""},
+		{"GET", "/sb.cgi?mode=user&pid=-1", 404, ""},
+		{"GET", "/sb.cgi?mode=archive&cond=%2B2026", 404, ""},
 	}
 	for _, tc := range cases {
 		w := httptest.NewRecorder()
-		a.Handler().ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
+		a.Handler().ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
 		if w.Code != tc.wantCode {
-			t.Errorf("%s: code = %d want %d", tc.path, w.Code, tc.wantCode)
+			t.Errorf("%s %s: code = %d want %d", tc.method, tc.path, w.Code, tc.wantCode)
 		}
-		if tc.wantLoc != "" {
+		// A 404 must not carry a Location either, so the empty want is
+		// compared too rather than skipped.
+		if tc.wantLoc != "" || tc.wantCode == 404 {
 			if got := w.Result().Header.Get("Location"); got != tc.wantLoc {
-				t.Errorf("%s: Location = %q want %q", tc.path, got, tc.wantLoc)
+				t.Errorf("%s %s: Location = %q want %q", tc.method, tc.path, got, tc.wantLoc)
 			}
 		}
 	}
