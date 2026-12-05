@@ -197,3 +197,102 @@ func TestImagesUploadFlagsAutoAltWhenEnabled(t *testing.T) {
 		t.Errorf("auto_alt_requested should be true after enabling auto-alt")
 	}
 }
+
+// TestImagesGenerateAltOwnerRule holds alt generation to the rename /
+// delete owner rule: a regular author is refused on someone else's image
+// before the file is read or any AI endpoint is called, while their own
+// images and power / admin users are unaffected.
+//
+// Non-admin AI traffic may only reach public addresses, so the loopback
+// fake answers only the admin. Whether a non-admin request got past the
+// owner check is read from the audit log instead: every call that reaches
+// the provider writes an ai.alt_generate row, success or failure.
+func TestImagesGenerateAltOwnerRule(t *testing.T) {
+	t.Setenv("SB_AI_SECRET", "test-secret-images-alt-owner")
+
+	a := newTestApp(t)
+	adminCookies := login(t, a.Handler(), "admin", "changeme")
+	createAltTestUser(t, a, adminCookies, "alice", "3")
+	createAltTestUser(t, a, adminCookies, "bob", "2")
+	aliceCookies := login(t, a.Handler(), "alice", "pa55word")
+	bobCookies := login(t, a.Handler(), "bob", "pa55word")
+
+	fake := fakeOpenAIServer(t, "A red square on a blank background.")
+	defer fake.Close()
+	for _, c := range [][]*http.Cookie{adminCookies, aliceCookies, bobCookies} {
+		configureFakeAutoAltAI(t, a, c, fake.URL)
+	}
+
+	adminImage := uploadProbeImage(t, a, adminCookies)
+	aliceImage := uploadProbeImage(t, a, aliceCookies)
+	if _, err := a.DB.Exec(`UPDATE images SET alt_text = 'kept' WHERE id = ?`, adminImage); err != nil {
+		t.Fatal(err)
+	}
+
+	generate := func(cookies []*http.Cookie, id int64) int {
+		t.Helper()
+		return authedPOSTForm(t, a.Handler(), "/admin/images/"+strconv.FormatInt(id, 10)+"/alt", url.Values{}, cookies).Code
+	}
+	auditRows := func() int {
+		t.Helper()
+		var n int
+		if err := a.DB.QueryRow(`SELECT COUNT(*) FROM mcp_audit_log WHERE tool = 'ai.alt_generate'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	before := auditRows()
+	if code := generate(aliceCookies, adminImage); code != http.StatusForbidden {
+		t.Errorf("regular on another user's image = %d, want 403", code)
+	}
+	if got := auditRows(); got != before {
+		t.Errorf("refused request reached the provider: audit rows %d -> %d", before, got)
+	}
+	var alt string
+	if err := a.DB.QueryRow(`SELECT alt_text FROM images WHERE id = ?`, adminImage).Scan(&alt); err != nil {
+		t.Fatal(err)
+	}
+	if alt != "kept" {
+		t.Errorf("alt_text after refused request = %q, want unchanged", alt)
+	}
+
+	for _, tc := range []struct {
+		who     string
+		cookies []*http.Cookie
+		id      int64
+	}{
+		{"regular on own image", aliceCookies, aliceImage},
+		{"power on another user's image", bobCookies, adminImage},
+		{"admin on another user's image", adminCookies, aliceImage},
+	} {
+		before := auditRows()
+		if code := generate(tc.cookies, tc.id); code != http.StatusOK {
+			t.Errorf("%s = %d, want 200", tc.who, code)
+		}
+		if got := auditRows(); got != before+1 {
+			t.Errorf("%s did not reach the provider: audit rows %d -> %d", tc.who, before, got)
+		}
+	}
+	if err := a.DB.QueryRow(`SELECT alt_text FROM images WHERE id = ?`, aliceImage).Scan(&alt); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(alt, "red square") {
+		t.Errorf("admin-generated alt_text = %q, want the fake reply", alt)
+	}
+}
+
+func createAltTestUser(t *testing.T, a *app.App, adminCookies []*http.Cookie, name, role string) {
+	t.Helper()
+	w := authedPOSTForm(t, a.Handler(), "/admin/users/new", url.Values{
+		"name":             {name},
+		"display_name":     {name},
+		"password":         {"pa55word"},
+		"password_confirm": {"pa55word"},
+		"email":            {name + "@example.com"},
+		"role":             {role},
+	}, adminCookies)
+	if w.Code != http.StatusFound {
+		t.Fatalf("create %s = %d, body:\n%s", name, w.Code, w.Body.String())
+	}
+}

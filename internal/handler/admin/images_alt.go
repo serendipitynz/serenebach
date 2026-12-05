@@ -54,6 +54,13 @@ func (h *Handler) imagesGenerateAlt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Same owner rule as rename and delete. Without it a regular author
+	// could have the server read someone else's file and send it to an
+	// AI endpoint of their own choosing, then overwrite that image's alt.
+	if !actor.CanDeleteImage(img.UploadedBy) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden"})
+		return
+	}
 	if img.Kind != domain.KindImage {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "not an image"})
 		return
