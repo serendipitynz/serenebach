@@ -535,3 +535,46 @@ func TestUpdateUserPasswordRollsBackWhenSessionsFail(t *testing.T) {
 		t.Errorf("alice sessions = %d, want 1 (delete rolled back)", n)
 	}
 }
+
+func TestUpdateUserProfileLeavesRoleAndSortOrder(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+
+	id, err := s.CreateUser(ctx, domain.User{
+		WID: 1, Name: "author", DisplayName: "Author", Email: "a@example.com",
+		Role: domain.RolePower, SortOrder: 4,
+	}, "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := s.UserByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// An admin demotes and reorders the user after the profile save has
+	// read its row but before it writes.
+	demoted := *stale
+	demoted.Role = domain.RoleRegular
+	demoted.SortOrder = 9
+	if err := s.UpdateUser(ctx, demoted); err != nil {
+		t.Fatal(err)
+	}
+
+	stale.DisplayName = "Renamed"
+	stale.Description = "bio"
+	if err := s.UpdateUserProfile(ctx, *stale); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.UserByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Role != domain.RoleRegular || got.SortOrder != 9 {
+		t.Errorf("role/sort_order = %d/%d, want %d/9 kept from the admin edit", got.Role, got.SortOrder, domain.RoleRegular)
+	}
+	if got.DisplayName != "Renamed" || got.Description != "bio" {
+		t.Errorf("profile fields = %q/%q, want the profile save's values", got.DisplayName, got.Description)
+	}
+}

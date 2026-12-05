@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -211,4 +212,70 @@ func loginAttempt(t *testing.T, h http.Handler, name, password string) []*http.C
 		return nil
 	}
 	return w.Result().Cookies()
+}
+
+// TestProfileSaveDoesNotUndoConcurrentDemotion replays the race a
+// header-borne CSRF token makes possible: the CSRF check does not read the
+// body, so the client can stall it after profileSave has loaded the row.
+// An admin demotion that lands during the stall must survive the save.
+func TestProfileSaveDoesNotUndoConcurrentDemotion(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+	hash, _ := auth.HashPassword("secret")
+	res, err := a.DB.Exec(`INSERT INTO users (wid, name, display_name, email, password_hash, role, created_at, updated_at, list_visible, description_format, sort_order)
+		VALUES (1, 'power', 'Power', '', ?, 2, strftime('%s','now'), strftime('%s','now'), 1, 'html', 4)`, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userID, _ := res.LastInsertId()
+	cookies := login(t, a.Handler(), "power", "secret")
+	_, token := csrfFromJar(cookies)
+
+	body := url.Values{
+		"name":         {"power"},
+		"display_name": {"Renamed"},
+		"email":        {""},
+	}.Encode()
+	pr, pw := io.Pipe()
+	req := httptest.NewRequest("POST", "/admin/profile", pr)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-CSRF-Token", token)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.Handler().ServeHTTP(w, req)
+	}()
+
+	// A pipe write returns only once the handler is reading the body,
+	// which profileSave does after it has loaded the user's row.
+	if _, err := pw.Write([]byte(body[:1])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.Exec(`UPDATE users SET role = 3, sort_order = 9 WHERE id = ?`, userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pw.Write([]byte(body[1:])); err != nil {
+		t.Fatal(err)
+	}
+	_ = pw.Close()
+	<-done
+
+	if w.Code != http.StatusFound {
+		t.Fatalf("profile save = %d, body:\n%s", w.Code, w.Body.String())
+	}
+	var role, sortOrder int
+	var displayName string
+	if err := a.DB.QueryRow(`SELECT role, sort_order, display_name FROM users WHERE id = ?`, userID).Scan(&role, &sortOrder, &displayName); err != nil {
+		t.Fatal(err)
+	}
+	if role != 3 || sortOrder != 9 {
+		t.Errorf("role/sort_order after save = %d/%d, want 3/9 from the concurrent admin edit", role, sortOrder)
+	}
+	if displayName != "Renamed" {
+		t.Errorf("display_name = %q, want the profile save's value", displayName)
+	}
 }

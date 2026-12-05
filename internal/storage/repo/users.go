@@ -147,6 +147,41 @@ func (s *Store) UpdateUser(ctx context.Context, u domain.User) error {
 	return nil
 }
 
+// UpdateUserProfile writes only the columns a user may change about
+// themselves. role and sort_order belong to the admin screens
+// (UpdateUser, ReorderUsers): a profile save starts from a row read before
+// the request body arrives, so writing them back could undo a demotion or
+// a reorder made in the meantime.
+func (s *Store) UpdateUserProfile(ctx context.Context, u domain.User) error {
+	listVis := 0
+	if u.ListVisible {
+		listVis = 1
+	}
+	descFmt := u.DescriptionFormat
+	if descFmt == "" {
+		descFmt = "html"
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE users SET
+			name = ?, display_name = ?, email = ?,
+			description = ?, description_format = ?, list_visible = ?,
+			updated_at = ?
+		WHERE id = ?`,
+		u.Name, u.DisplayName, u.Email,
+		u.Description, descFmt, listVis,
+		time.Now().Unix(), u.ID)
+	if err != nil {
+		if isUniqueUserNameViolation(err) {
+			return ErrUserNameInUse
+		}
+		return fmt.Errorf("repo: UpdateUserProfile: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // UpdateUserAIConfig writes the per-user AI provider fields.
 // Kept separate from UpdateUser so the profile save path doesn't
 // have to drag the ciphertext column through every render — the
