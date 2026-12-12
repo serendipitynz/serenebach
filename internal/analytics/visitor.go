@@ -15,8 +15,9 @@ const visitorIDLen = 22
 // over, which costs at most one extra upsert per visitor.
 const returnedCacheLimit = 50000
 
-// validVisitorID accepts only values NewVisitorID could have minted, so a
-// client cannot plant arbitrary strings through the cookie.
+// validVisitorID accepts only values in NewVisitorID's format, so a client
+// cannot plant arbitrary strings through the cookie. It does not prove the
+// server issued the value.
 func validVisitorID(id string) bool {
 	if len(id) != visitorIDLen {
 		return false

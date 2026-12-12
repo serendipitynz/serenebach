@@ -210,12 +210,17 @@ func (s *Store) cleanupOld(ctx context.Context) error {
 	if s.retentionDays <= 0 {
 		return nil
 	}
-	// Raw rows are the only source of the daily aggregates, so a day that
-	// cannot be rolled up must not lose them.
+	// Raw rows are the only source of the daily aggregates, so nothing past
+	// the last rolled-up day may go, whatever the retention says. RollUp
+	// returns at once when another call holds it, so the bound is read
+	// after it rather than assumed.
 	if err := s.RollUp(ctx); err != nil {
 		return err
 	}
-	cutoff := time.Now().Add(-time.Duration(s.retentionDays) * 24 * time.Hour).Unix()
+	cutoff, err := s.deletableBefore(ctx, time.Now().Add(-time.Duration(s.retentionDays)*24*time.Hour))
+	if err != nil {
+		return err
+	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM page_views WHERE created_at < ?`, cutoff); err != nil {
 		return fmt.Errorf("analytics: cleanup: %w", err)
 	}
@@ -350,31 +355,31 @@ func (s *Store) TopEntries(ctx context.Context, mainDB *sql.DB, since time.Time,
 	return buildEntryHits(ids, viewsByID, likesByID, stampsByID), nil
 }
 
-// collectEntryViews counts page_views per entry in the window. Always
+// entryViewsSQL counts reader views per entry over a reportWindow: the
+// daily table up to rolled_through plus the raw rows after it. Its
+// placeholders are sinceDay, through, rawFrom.
+const entryViewsSQL = `
+	SELECT entry_id, SUM(c) AS c FROM (
+		SELECT entry_id, SUM(pv) AS c FROM analytics_daily
+		WHERE entry_id > 0 AND agent_class = 'human' AND day >= ? AND day <= ?
+		GROUP BY entry_id
+		UNION ALL
+		SELECT entry_id, COUNT(*) AS c FROM page_views
+		WHERE entry_id > 0 AND agent_class = 'human' AND created_at >= ?
+		GROUP BY entry_id
+	)
+	GROUP BY entry_id`
+
+// collectEntryViews counts reader views per entry in the window. Always
 // computed — likes / stamps sort modes also display the current view
 // count.
 func (s *Store) collectEntryViews(ctx context.Context, since time.Time) (map[int64]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT entry_id, COUNT(*) AS c
-		FROM page_views
-		WHERE entry_id > 0 AND created_at >= ? AND agent_class = 'human'
-		GROUP BY entry_id`, since.Unix())
+	w, err := s.window(ctx, since)
 	if err != nil {
-		return nil, fmt.Errorf("analytics: top entries: %w", err)
-	}
-	defer rows.Close()
-	viewsByID := map[int64]int64{}
-	for rows.Next() {
-		var id, c int64
-		if err := rows.Scan(&id, &c); err != nil {
-			return nil, fmt.Errorf("analytics: scan top: %w", err)
-		}
-		viewsByID[id] = c
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return viewsByID, nil
+	_, viewsByID, err := s.scanEntryViews(ctx, entryViewsSQL, w.sinceDay, w.through, w.rawFrom)
+	return viewsByID, err
 }
 
 // collectTopEntryViews returns the top N entry ids by view count together
@@ -384,13 +389,16 @@ func (s *Store) collectTopEntryViews(ctx context.Context, since time.Time, limit
 	if limit <= 0 {
 		return nil, map[int64]int64{}, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT entry_id, COUNT(*) AS c
-		FROM page_views
-		WHERE entry_id > 0 AND created_at >= ? AND agent_class = 'human'
-		GROUP BY entry_id
-		ORDER BY c DESC, entry_id DESC
-		LIMIT ?`, since.Unix(), limit)
+	w, err := s.window(ctx, since)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.scanEntryViews(ctx, entryViewsSQL+` ORDER BY c DESC, entry_id DESC LIMIT ?`,
+		w.sinceDay, w.through, w.rawFrom, limit)
+}
+
+func (s *Store) scanEntryViews(ctx context.Context, q string, args ...any) ([]int64, map[int64]int64, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("analytics: top entry views: %w", err)
 	}

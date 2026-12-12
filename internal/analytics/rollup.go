@@ -42,6 +42,27 @@ func (s *Store) rolledThrough(ctx context.Context) (string, error) {
 	return v, nil
 }
 
+// deletableBefore caps a retention cutoff at the start of the first day not
+// yet rolled up, so a sweep never deletes raw rows the daily tables do not
+// hold yet.
+func (s *Store) deletableBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	through, err := s.rolledThrough(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if through == "" {
+		return 0, nil
+	}
+	d, err := time.ParseInLocation(dayLayout, through, s.location())
+	if err != nil {
+		return 0, fmt.Errorf("analytics: rollup state %q: %w", through, err)
+	}
+	if after := d.AddDate(0, 0, 1); after.Before(cutoff) {
+		return after.Unix(), nil
+	}
+	return cutoff.Unix(), nil
+}
+
 // RollUp copies every finished day that is still only in page_views into
 // the daily tables. Each day is its own transaction, so an interrupted run
 // keeps the days it finished, and rolling a day up again replaces its rows.

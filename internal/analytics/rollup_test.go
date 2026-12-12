@@ -229,3 +229,84 @@ func TestOpenUpgradesPre0056File(t *testing.T) {
 		}
 	}
 }
+
+// TestCleanupKeepsRowsWhileRollUpIsBusy covers a sweep that runs while
+// another caller holds the rollup: RollUp returns at once, and the sweep
+// must still not delete days the daily tables do not have yet.
+func TestCleanupKeepsRowsWhileRollUpIsBusy(t *testing.T) {
+	s := freshStore(t, 7)
+	insertRaw(t, s, rawView{"a", "/entry/1/", "human", "direct", "", "", noonDaysAgo(20)})
+	markReturnedRaw(t, s, "a", noonDaysAgo(20))
+
+	s.rollUpMu.Lock()
+	err := s.CleanupNow(context.Background())
+	s.rollUpMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw, returned int
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM page_views`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM analytics_returned_visitors`).Scan(&returned); err != nil {
+		t.Fatal(err)
+	}
+	if raw != 1 || returned != 1 {
+		t.Errorf("rows after busy sweep = %d raw / %d returned, want 1 / 1", raw, returned)
+	}
+
+	if err := s.CleanupNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM page_views`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw != 0 {
+		t.Errorf("raw rows after the next sweep = %d, want 0", raw)
+	}
+}
+
+func TestTopEntriesOutliveRawRetention(t *testing.T) {
+	s := freshStore(t, 7)
+	ctx := context.Background()
+	old := noonDaysAgo(20)
+	for _, v := range []string{"a", "b", "c"} {
+		if _, err := s.DB().Exec(`
+			INSERT INTO page_views (visitor_id, path, entry_id, created_at, agent_class)
+			VALUES (?, '/entry/1/', 1, ?, 'human')`, v, old.Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.DB().Exec(`
+		INSERT INTO page_views (visitor_id, path, entry_id, created_at, agent_class)
+		VALUES ('g', '/entry/1/', 1, ?, 'search')`, old.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Record(ctx, View{VisitorID: "d", Path: "/entry/2/", EntryID: 2})
+	_ = s.Record(ctx, View{VisitorID: "e", Path: "/entry/1/", EntryID: 1})
+	if err := s.CleanupNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	top, err := s.TopEntries(ctx, nil, reportSince(), 10, SortByViews)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []EntryHit{{EntryID: 1, Views: 4}, {EntryID: 2, Views: 1}}
+	if !reflect.DeepEqual(top, want) {
+		t.Errorf("top = %+v, want %+v", top, want)
+	}
+
+	mainDB := freshMainDB(t)
+	if _, err := mainDB.Exec(`INSERT INTO entries (id, likes_count) VALUES (1, 0), (2, 9)`); err != nil {
+		t.Fatal(err)
+	}
+	byLikes, err := s.TopEntries(ctx, mainDB, reportSince(), 10, SortByLikes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []EntryHit{{EntryID: 2, Views: 1, Likes: 9}, {EntryID: 1, Views: 4}}
+	if !reflect.DeepEqual(byLikes, want) {
+		t.Errorf("top by likes = %+v, want %+v", byLikes, want)
+	}
+}
