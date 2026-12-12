@@ -326,6 +326,11 @@ func TestAdminAnalyticsDashboardRenders(t *testing.T) {
 		"ページビュー",
 		"ユニーク訪問者",
 		"人気記事",
+		"アクセス元の内訳",
+		"検索エンジン",
+		"流入元",
+		"参照元のホスト",
+		"bot の PV",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing %q", want)

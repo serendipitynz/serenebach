@@ -54,9 +54,22 @@ type analyticsPageData struct {
 	CurrentSort analytics.TopEntrySort
 	Windows     []analyticsWindow
 	Summary     *analytics.Summary
-	Top         []topRow
-	Daily       []analytics.DayPoint
+	// VisitorsSinceLabel is set when the visitor cards cover less than the
+	// window because older raw rows are past retention.
+	VisitorsSinceLabel string
+	Top                []topRow
+	Daily              []analytics.DayPoint
+	Agents             []analytics.ClassCount
+	AgentTotal         int64
+	Sources            []analytics.ClassCount
+	SourceTotal        int64
+	Referrers          []analytics.SourceCount
+	UTMSources         []analytics.SourceCount
 }
+
+// analyticsTopSources is how many hosts / utm_source values the inflow
+// panel lists.
+const analyticsTopSources = 10
 
 func (h *Handler) mountAnalytics(r chi.Router) {
 	r.Get("/analytics", h.analyticsHome)
@@ -94,6 +107,9 @@ func (h *Handler) analyticsHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Summary = sum
+	if sum.VisitorsSince.After(sum.Since) {
+		data.VisitorsSinceLabel = sum.VisitorsSince.Format("2006-01-02")
+	}
 
 	hits, err := h.Analytics.TopEntries(r.Context(), h.Store.DB(), since, 10, data.CurrentSort)
 	if err != nil {
@@ -107,7 +123,43 @@ func (h *Handler) analyticsHome(w http.ResponseWriter, r *http.Request) {
 		data.Daily = daily
 	}
 
+	h.loadAnalyticsBreakdowns(r, since, &data)
+
 	renderMain(w, r, pageAnalytics, data)
+}
+
+// loadAnalyticsBreakdowns fills the client and inflow panels. A failing
+// query leaves its panel empty rather than failing the page.
+func (h *Handler) loadAnalyticsBreakdowns(r *http.Request, since time.Time, data *analyticsPageData) {
+	ctx := r.Context()
+	if agents, err := h.Analytics.AgentBreakdown(ctx, since); err != nil {
+		log.Printf("admin.analytics: agents: %v", err)
+	} else {
+		data.Agents, data.AgentTotal = agents, sumClassViews(agents)
+	}
+	if sources, err := h.Analytics.SourceBreakdown(ctx, since); err != nil {
+		log.Printf("admin.analytics: sources: %v", err)
+	} else {
+		data.Sources, data.SourceTotal = sources, sumClassViews(sources)
+	}
+	if refs, err := h.Analytics.TopReferrers(ctx, since, analyticsTopSources); err != nil {
+		log.Printf("admin.analytics: referrers: %v", err)
+	} else {
+		data.Referrers = refs
+	}
+	if utms, err := h.Analytics.TopUTMSources(ctx, since, analyticsTopSources); err != nil {
+		log.Printf("admin.analytics: utm sources: %v", err)
+	} else {
+		data.UTMSources = utms
+	}
+}
+
+func sumClassViews(rows []analytics.ClassCount) int64 {
+	var n int64
+	for _, c := range rows {
+		n += c.Views
+	}
+	return n
 }
 
 func parseTopSort(raw string) analytics.TopEntrySort {

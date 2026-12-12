@@ -18,7 +18,8 @@
   <div class="card">
     <div class="label">{{T "analytics.card.unique"}}</div>
     <div class="value">{{.Summary.UniqueVisitors}}</div>
-    <div class="sub">{{Tf "analytics.card.recentDays" .CurrentDays}}</div>
+    <div class="sub">{{Tf "analytics.card.allVisitors" .Summary.AllVisitors}}</div>
+    {{if .VisitorsSinceLabel}}<div class="sub">{{Tf "analytics.card.visitorsSince" .VisitorsSinceLabel}}</div>{{end}}
   </div>
   <div class="card">
     <div class="label">{{T "analytics.card.returning"}}</div>
@@ -57,13 +58,112 @@
 </div>
 
 <div class="panel">
+  <div class="panel-head">
+    <h2>{{T "analytics.agents.heading"}}</h2>
+    <span class="hint">{{T "analytics.agents.hint"}}</span>
+  </div>
+  <div class="panel-body">
+    {{if .AgentTotal}}
+    <table class="listing">
+      <thead><tr>
+        <th class="col-flex-wide">{{T "analytics.col.class"}}</th>
+        <th class="col-count">{{T "analytics.top.col.pv"}}</th>
+        <th class="col-count">{{T "analytics.col.share"}}</th>
+      </tr></thead>
+      <tbody>
+      {{range .Agents}}
+        <tr>
+          <td class="col-flex-wide">{{T (printf "analytics.agent.%s" .Class)}}</td>
+          <td class="num col-count">{{.Views}}</td>
+          <td class="num col-count">{{percent .Views $.AgentTotal}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{end}}
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <h2>{{T "analytics.sources.heading"}}</h2>
+    <span class="hint">{{T "analytics.sources.hint"}}</span>
+  </div>
+  <div class="panel-body">
+    {{if .SourceTotal}}
+    <table class="listing">
+      <thead><tr>
+        <th class="col-flex-wide">{{T "analytics.col.class"}}</th>
+        <th class="col-count">{{T "analytics.top.col.pv"}}</th>
+        <th class="col-count">{{T "analytics.col.share"}}</th>
+      </tr></thead>
+      <tbody>
+      {{range .Sources}}
+        <tr>
+          <td class="col-flex-wide">{{T (printf "analytics.source.%s" .Class)}}</td>
+          <td class="num col-count">{{.Views}}</td>
+          <td class="num col-count">{{percent .Views $.SourceTotal}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{end}}
+
+    <h3>{{T "analytics.referrers.heading"}}</h3>
+    {{if .Referrers}}
+    <table class="listing">
+      <thead><tr>
+        <th class="col-flex-wide">{{T "analytics.referrers.col.host"}}</th>
+        <th>{{T "analytics.col.class"}}</th>
+        <th class="col-count">{{T "analytics.top.col.pv"}}</th>
+      </tr></thead>
+      <tbody>
+      {{range .Referrers}}
+        <tr>
+          <td class="col-flex-wide">{{.Name}}</td>
+          <td>{{T (printf "analytics.source.%s" .Class)}}</td>
+          <td class="num col-count">{{.Views}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{end}}
+
+    <h3>{{T "analytics.utm.heading"}}</h3>
+    {{if .UTMSources}}
+    <table class="listing">
+      <thead><tr>
+        <th class="col-flex-wide">utm_source</th>
+        <th>{{T "analytics.col.class"}}</th>
+        <th class="col-count">{{T "analytics.top.col.pv"}}</th>
+      </tr></thead>
+      <tbody>
+      {{range .UTMSources}}
+        <tr>
+          <td class="col-flex-wide">{{.Name}}</td>
+          <td>{{T (printf "analytics.source.%s" .Class)}}</td>
+          <td class="num col-count">{{.Views}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{end}}
+  </div>
+</div>
+
+<div class="panel">
   <div class="panel-head"><h2>{{T "analytics.daily.heading"}}</h2></div>
   <div class="panel-body">
     {{if .Daily}}
     <table class="listing">
-      <thead><tr><th>{{T "analytics.daily.col.day"}}</th><th class="num">{{T "analytics.top.col.pv"}}</th></tr></thead>
+      <thead><tr>
+        <th>{{T "analytics.daily.col.day"}}</th>
+        <th class="num">{{T "analytics.top.col.pv"}}</th>
+        <th class="num">{{T "analytics.daily.col.uv"}}</th>
+        <th class="num">{{T "analytics.daily.col.bot"}}</th>
+      </tr></thead>
       <tbody>
-      {{range .Daily}}<tr><td>{{.Day}}</td><td class="num">{{.Views}}</td></tr>{{end}}
+      {{range .Daily}}<tr><td>{{.Day}}</td><td class="num">{{.Views}}</td><td class="num">{{.Visitors}}</td><td class="num">{{.BotViews}}</td></tr>{{end}}
       </tbody>
     </table>
     {{else}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{end}}
