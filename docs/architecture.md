@@ -170,18 +170,25 @@ Admin can scope per-author delete: regular-tier users may only remove files they
 
 ## First-party analytics
 
-Every public page a reader opens is logged to a `page_views` table so the admin dashboard (`/admin/analytics`) can show a pageview total, unique visitors, returning visitors, top entries, and a daily breakdown. The design is intentionally first-party and privacy-leaning:
+Every public page a reader opens is logged to a `page_views` table so the admin dashboard (`/admin/analytics`) can show pageviews, unique and returning visitors, top entries, who opened pages (readers vs crawlers), where readers came from, and a daily breakdown. The design is intentionally first-party and privacy-leaning:
 
-- No IP addresses, no User-Agent strings, no referers are stored.
-- Each visitor gets an opaque random cookie (`sb_visitor_id`, HttpOnly, 1-year TTL) for dedup. That's the only identifier on the row.
-- Obvious bot User-Agents (googlebot, bingbot, crawler, spider, …) are filtered out at the middleware before they ever reach the DB.
+- No IP addresses and no User-Agent strings are stored. Each row carries only the visitor cookie, the path / entry id, the client class, the inflow class, the referring host and `utm_source`.
+- **Referrers are kept as a host name only.** For a referrer outside the weblog the host is stored (lower-cased, `www.` dropped); its path and query are discarded, so search words in a referrer URL never reach the DB. Browsers already send only the origin on cross-site navigation by default (`strict-origin-when-cross-origin`), so little is lost. A referrer on the weblog's own host — the request's `Host`, the `weblogs.base_url` loaded at startup, or an origin in `SB_PUBLIC_ALLOWED_ORIGINS` — is navigation inside the site and stores no host. Google does not pass search words, so the dashboard cannot show them.
+- **Visitors are identified by cookie.** Each visitor gets an opaque random cookie (`sb_visitor_id`, HttpOnly, 1-year TTL); a value that is not in the minted format (22 base64url characters) is replaced. This keeps arbitrary strings out of the DB; it does not prove the server issued the value, so a client can still pick its own well-formed id. A daily-salted hash of IP and User-Agent was considered and rejected: it loses returning visitors across days and collapses every visitor into one whenever `SB_TRUSTED_PROXIES` is wrong behind a CDN.
+- **Unique visitors count only cookies that came back.** A client that never keeps cookies — most crawlers — gets a new id on every request and would add one visitor per page. So the headline UV counts a visitor id only once a later request (any request, the page's stylesheet included) has sent it back; those ids are kept in `analytics_returned_visitors`. A reader who opens one page and leaves still counts, because the browser sends the cookie back when it fetches the page's CSS. The dashboard shows the count of every id beside it as the upper bound.
+- **Crawlers are recorded, not dropped**, under a class judged from the User-Agent: `human`, `search` (Googlebot, Bingbot, …), `ai` (GPTBot, ClaudeBot, PerplexityBot, CCBot, … — kept apart from search engines because the weblog serves `llms.txt`), `feed` (Feedly, Inoreader, …) and `bot` (generic bot markers, fetch libraries, headless browsers, and any UA that does not open with `Mozilla/`). A client that disguises itself as a browser still lands in `human`. Pageview, visitor, top-entry and inflow numbers on the dashboard count `human` only; the client breakdown shows every class.
+- **Inflow classes** come from the referring host, then `utm_source`: `search`, `social`, `referral` (any other site), `direct` (no referrer), `internal` (the weblog's own host). Rows recorded before 0056 carry `unknown`.
 - Only GETs the handler answered with `200` and a `text/html` body are counted. The decision is made on the finished response, so uploaded images (`/img/*`), feeds, `sitemap.xml`, `llms.txt`, redirects and 404s never count, whatever their path.
 - Requests from a logged-in user (the blog's own authors checking a post) are not counted.
 - `/admin/*`, static assets, and POST requests are never counted.
 
+**Daily aggregates.** Finished days are rolled up from `page_views` into `analytics_daily` (day, path, entry id, client class, inflow class, PV, UV, returned UV), `analytics_daily_totals` (day, client class, PV, UV, returned UV — UV cannot be summed across paths, so the site-wide figure has its own table) and `analytics_daily_referrers` (day, client class, inflow class, host, `utm_source`, PV). These are kept forever; only the raw rows expire. `analytics_meta.rolled_through` records the last day rolled up, and every report reads the daily tables up to that day and the raw rows after it. The rollup runs before each retention sweep (so a day is never deleted before it is copied) and when the dashboard loads; day boundaries follow `SB_TZ`. The headline UV and returning-visitor cards need raw rows, so for a window longer than the retention they are counted over the retained days and say so.
+
+The schema is defined twice: by goose migrations for the main DB, and by `Store.ensureSchema` for a separate `SB_ANALYTICS_DB` file, which also upgrades a file created by an older version. A test compares the two.
+
 Defaults:
 
-- **Retention**: 30 days. Override with `SB_ANALYTICS_RETENTION_DAYS` (any positive integer; `0` keeps rows forever). Old rows are deleted via a probabilistic in-request sweep — no cron required.
+- **Retention**: 30 days of raw `page_views` rows. Override with `SB_ANALYTICS_RETENTION_DAYS` (any positive integer; `0` keeps rows forever). Old rows are deleted via a probabilistic in-request sweep — no cron required. The daily aggregates are not affected.
 - **Storage**: the main application DB. Point `SB_ANALYTICS_DB` at a separate SQLite file when you want to keep analytics away from the weblog content (useful for fast backups of just the blog).
 - **Enable/disable**: on by default. Set `SB_ANALYTICS_DISABLED=1` to turn off recording and the dashboard together.
 

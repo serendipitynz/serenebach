@@ -11,13 +11,6 @@ import (
 
 const visitorCookieName = "sb_visitor_id"
 
-// botPatterns is a cheap case-insensitive check against the User-Agent.
-// It's not meant to be exhaustive — the goal is to skip the obvious
-// crawlers so the numbers on the dashboard reflect readers, not scrapes.
-var botPatterns = []string{
-	"bot", "crawler", "spider", "slurp", "scrape", "wget", "curl", "headlesschrome",
-}
-
 // skipPrefixes are paths that must never count toward public analytics.
 // Admin pages, static assets, and non-GET "action" endpoints land here.
 var skipPrefixes = []string{
@@ -32,8 +25,9 @@ var skipPrefixes = []string{
 
 // Middleware returns a chi-compatible middleware that records one pageview
 // per qualifying request: a GET that the handler answered with 200 and an
-// HTML body. Nil Store or Record() error = silent drop; we never break a
-// page render over analytics bookkeeping.
+// HTML body. Crawlers are recorded too, under their AgentClass. Nil Store or
+// Record() error = silent drop; we never break a page render over analytics
+// bookkeeping.
 func (s *Store) Middleware(next http.Handler) http.Handler {
 	if s == nil {
 		return next
@@ -41,7 +35,18 @@ func (s *Store) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Ensure the visitor cookie is set even on skipped paths so that
 		// returning visitors on the next GET are recognised immediately.
-		visitorID, _ := s.ensureVisitorCookie(w, r)
+		visitorID, minted := s.ensureVisitorCookie(w, r)
+		// The response is already written by the time these run, so a
+		// reader who closed the tab would have cancelled r.Context(); the
+		// view still happened.
+		ctx := context.WithoutCancel(r.Context())
+		if !minted && visitorID != "" {
+			defer func() {
+				if err := s.MarkReturned(ctx, visitorID); err != nil {
+					log.Printf("analytics: %v", err)
+				}
+			}()
+		}
 
 		if !s.shouldRecord(r) {
 			next.ServeHTTP(w, r)
@@ -54,10 +59,14 @@ func (s *Store) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// The response is already written, so a reader who closed the tab
-		// would have cancelled r.Context(); the view still happened.
-		ctx := context.WithoutCancel(r.Context())
-		if err := s.Record(ctx, visitorID, r.URL.Path, s.entryIDForRequest(ctx, r.URL.Path)); err != nil {
+		v := View{
+			VisitorID: visitorID,
+			Path:      r.URL.Path,
+			EntryID:   s.entryIDForRequest(ctx, r.URL.Path),
+			Agent:     ClassifyAgent(r.UserAgent()),
+			Source:    ClassifySource(r, s.siteHosts),
+		}
+		if err := s.Record(ctx, v); err != nil {
 			log.Printf("analytics: record: %v", err)
 		}
 	})
@@ -76,7 +85,7 @@ func isReaderPage(ww middleware.WrapResponseWriter) bool {
 // ensureVisitorCookie reads the existing visitor cookie or mints a new one
 // and sets it on the response. Returns (id, freshlyMinted).
 func (s *Store) ensureVisitorCookie(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if c, err := r.Cookie(visitorCookieName); err == nil && c.Value != "" {
+	if c, err := r.Cookie(visitorCookieName); err == nil && validVisitorID(c.Value) {
 		return c.Value, false
 	}
 	id, err := NewVisitorID()
@@ -105,12 +114,6 @@ func (s *Store) shouldRecord(r *http.Request) bool {
 	p := r.URL.Path
 	for _, pref := range skipPrefixes {
 		if p == pref || strings.HasPrefix(p, pref) {
-			return false
-		}
-	}
-	ua := strings.ToLower(r.UserAgent())
-	for _, pat := range botPatterns {
-		if strings.Contains(ua, pat) {
 			return false
 		}
 	}

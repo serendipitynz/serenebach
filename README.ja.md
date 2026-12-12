@@ -44,6 +44,8 @@ CLI 派の方は `task seed` も従来通り使えます。dev DB を作って�
 
 サーバモードの HTTP タイムアウトとグレースフルシャットダウンは適切な既定値が設定されており、`SB_READ_HEADER_TIMEOUT` / `SB_WRITE_TIMEOUT` / `SB_IDLE_TIMEOUT` / `SB_MAX_HEADER_BYTES` / `SB_SHUTDOWN_TIMEOUT` で調整できます。`SB_TZ`（例: `Asia/Tokyo`）を設定するとアーカイブの月／年境界や記事の日付描画に使うタイムゾーンを固定でき、ホストの時計が違ってもバイナリが同じ出力を生成します。`SB_CSRF_MULTIPART_MAX_BYTES`（バイト単位、既定 `1048576`）は no-JS フォールバックフォームに対して CSRF ミドルウェアが認証前に読み取る multipart ボディの上限を制御します。JS 経由のアップロードは `X-CSRF-Token` ヘッダでトークンを送るためこの上限は適用されません。全環境変数の一覧は [docs/configuration.md](docs/configuration.md) を参照してください。
 
+内蔵のアクセス解析 (`/admin/analytics`) は、検索エンジン・AI クローラ・フィードリーダー・bot の疑いに分類したうえでクローラも記録し、外部からの referer はホスト名だけ (パスとクエリは捨てる) と `utm_source` を残します。IP アドレスと User-Agent の文字列は保存しません。`SB_ANALYTICS_RETENTION_DAYS` (既定 `30`) が消すのは生データの `page_views` の行だけで、日別の PV・UV・流入元の集計は `analytics_daily*` テーブルに無期限で残ります。アップグレードすると `page_views` に `agent_class` / `source_class` / `referrer_host` / `utm_source` の列が追加されます。アクセス解析を `SB_ANALYTICS_DB` で別ファイルにしている場合は、起動時にそのファイルも更新されます。詳しくは [First-party analytics](docs/architecture.md#first-party-analytics) を参照してください。
+
 手元のバイナリのバージョンを確認したいときは `serenebach --version` を実行してください。データベースや環境変数の設定が壊れている／まだ無い状態でも動くので、新しく展開したバイナリの識別にそのまま使えます。
 
 ## Docker
