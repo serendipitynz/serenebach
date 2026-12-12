@@ -88,7 +88,7 @@ The image and template directories can be backed up with a regular file copy or 
 | `SB_TURNSTILE_SECRET` | Cloudflare Turnstile secret |
 | `SB_ANALYTICS_DISABLED` | Set to `1` to stop recording analytics |
 | `SB_ANALYTICS_DB` | Path to a separate analytics SQLite database |
-| `SB_ANALYTICS_RETENTION_DAYS` | How many days of analytics to keep |
+| `SB_ANALYTICS_RETENTION_DAYS` | How many days of raw analytics rows to keep. Daily totals (PV, UV, traffic sources) stay after that |
 | `SB_AI_SECRET` | Master secret for encrypting AI configuration API keys |
 | `SB_MCP_AUDIT_DB` | Path to a separate SQLite file for the MCP write-tool audit log |
 | `SB_TRUSTED_PROXIES` | Every reverse proxy / CDN in front of the binary, as CIDRs (comma-separated). The visitor's IP is the rightmost `X-Forwarded-For` address not on this list |

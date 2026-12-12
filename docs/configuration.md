@@ -20,7 +20,7 @@ Every knob the running binary respects, plus the `task` shortcuts the dev workfl
 | `SB_TURNSTILE_SECRET` | Cloudflare Turnstile secret key (leave unset to disable the challenge) |
 | `SB_ANALYTICS_DISABLED` | Set to `1` to turn off pageview recording and the admin dashboard |
 | `SB_ANALYTICS_DB` | Path to a separate SQLite file for analytics (default: use the main DB) |
-| `SB_ANALYTICS_RETENTION_DAYS` | Days of `page_views` to keep (default `30`, `0` = forever) |
+| `SB_ANALYTICS_RETENTION_DAYS` | Days of raw `page_views` rows to keep (default `30`, `0` = forever). Daily aggregates (PV, UV, inflow per day) are kept regardless |
 | `SB_AI_SECRET` | Master secret for encrypting per-user AI provider API keys. AI features are hidden until this is set |
 | `SB_MCP_AUDIT_DB` | Path to a separate SQLite file for the MCP write-tool audit log (default: use the main DB) |
 | `SB_TRUSTED_PROXIES` | Every reverse proxy / CDN in front of the binary, as CIDRs or addresses (comma-separated). `X-Forwarded-For` is read right to left and the first address not on this list is the visitor's; `X-Real-IP` is not read. Leave empty for direct-to-internet deployments. See [deployment.md](deployment.md#behind-a-reverse-proxy) |
