@@ -81,7 +81,9 @@ func New(cfg *config.Config) (*App, error) {
 	if analyticsStore != nil {
 		analyticsStore.
 			WithEntryResolver(makeEntryResolver(store, DefaultWID)).
-			WithRequestExclusion(isLoggedInRequest)
+			WithRequestExclusion(isLoggedInRequest).
+			WithSiteHosts(analytics.SiteHostsFrom(siteOrigins(cfg, store))).
+			WithLocation(cfg.TZ)
 	}
 	auditStore, err := openAuditStore(cfg, db)
 	if err != nil {
@@ -211,13 +213,19 @@ func buildPublicHandler(cfg *config.Config, store *repo.Store) *public.Handler {
 // on /admin/settings need to restart for the guard to pick up the new
 // origin.
 func buildPublicMutationGuard(cfg *config.Config, store *repo.Store) public.SameOriginGuard {
-	allowedOrigins := append([]string{}, cfg.PublicAllowedOrigins...)
+	return public.NewSameOriginGuard(siteOrigins(cfg, store))
+}
+
+// siteOrigins is every origin the weblog is served from:
+// SB_PUBLIC_ALLOWED_ORIGINS plus the weblog's BaseURL as stored at startup.
+func siteOrigins(cfg *config.Config, store *repo.Store) []string {
+	origins := append([]string{}, cfg.PublicAllowedOrigins...)
 	if w, err := store.WeblogByID(context.Background(), DefaultWID); err == nil && w != nil {
 		if w.BaseURL != "" {
-			allowedOrigins = append(allowedOrigins, w.BaseURL)
+			origins = append(origins, w.BaseURL)
 		}
 	}
-	return public.NewSameOriginGuard(allowedOrigins)
+	return origins
 }
 
 func buildMCPServer(cfg *config.Config, store *repo.Store, analyticsStore *analytics.Store, auditStore *mcpaudit.Store) *mcp.Server {

@@ -2,12 +2,17 @@ package app_test
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/serendipitynz/serenebach/internal/analytics"
 )
 
 func TestAnalyticsRecordsPublicGET(t *testing.T) {
@@ -121,21 +126,68 @@ func TestAnalyticsSkipsAdmin(t *testing.T) {
 	}
 }
 
-func TestAnalyticsSkipsBotUA(t *testing.T) {
+// TestAnalyticsRecordsBotUAWithClass checks that a crawler is kept under
+// its class instead of being dropped, and stays out of the reader numbers.
+func TestAnalyticsRecordsBotUAWithClass(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t)
 
 	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set("User-Agent", "Googlebot/2.1")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")
 	w := httptest.NewRecorder()
 	a.Handler().ServeHTTP(w, req)
 
-	var n int
-	if err := a.DB.QueryRow(`SELECT COUNT(*) FROM page_views`).Scan(&n); err != nil {
+	var class string
+	if err := a.DB.QueryRow(`SELECT agent_class FROM page_views`).Scan(&class); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Errorf("bot UA should not record a pageview; got %d", n)
+	if class != "search" {
+		t.Errorf("agent_class = %q, want search", class)
+	}
+	sum, err := a.Analytics.Summarise(context.Background(), time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.PageViews != 0 {
+		t.Errorf("reader PageViews = %d, want 0", sum.PageViews)
+	}
+}
+
+// TestAnalyticsRecordsReferrerHostOnly checks that an external referrer is
+// cut down to its host and classified, and a same-site one is not stored.
+func TestAnalyticsRecordsReferrerHostOnly(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+
+	for _, ref := range []string{
+		"https://www.google.co.jp/search?q=secret+words",
+		"http://example.com/entry/2/",
+	} {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("User-Agent", "Mozilla/5.0 (reader)")
+		req.Header.Set("Referer", ref)
+		a.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	rows, err := a.DB.Query(`SELECT source_class, referrer_host FROM page_views ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var class, host string
+		if err := rows.Scan(&class, &host); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, class+" "+host)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"search google.co.jp", "internal "}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("rows = %q, want %q", got, want)
 	}
 }
 
@@ -256,10 +308,10 @@ func TestAdminAnalyticsDashboardRenders(t *testing.T) {
 	a := newTestApp(t)
 
 	// seed a couple of pageviews so the dashboard has content
-	if err := a.Analytics.Record(context.Background(), "v1", "/entry/1/", 1); err != nil {
+	if err := a.Analytics.Record(context.Background(), analytics.View{VisitorID: "v1", Path: "/entry/1/", EntryID: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Analytics.Record(context.Background(), "v2", "/entry/1/", 1); err != nil {
+	if err := a.Analytics.Record(context.Background(), analytics.View{VisitorID: "v2", Path: "/entry/1/", EntryID: 1}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -278,5 +330,71 @@ func TestAdminAnalyticsDashboardRenders(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing %q", want)
 		}
+	}
+}
+
+// TestAnalyticsSchemaMatchesSeparateFile guards the two copies of the
+// analytics DDL: goose migrations for the main DB, Store.ensureSchema for an
+// SB_ANALYTICS_DB file.
+func TestAnalyticsSchemaMatchesSeparateFile(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+	sep, err := analytics.Open(filepath.Join(t.TempDir(), "analytics.db"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sep.Close() })
+
+	describe := func(db interface {
+		Query(string, ...any) (*sql.Rows, error)
+	}) string {
+		rows, err := db.Query(`
+			SELECT m.name, p.name, p.type, p."notnull", COALESCE(p.dflt_value, ''), p.pk
+			FROM sqlite_master m, pragma_table_info(m.name) p
+			WHERE m.type = 'table' AND (m.name = 'page_views' OR m.name LIKE 'analytics\_%' ESCAPE '\')
+			ORDER BY m.name, p.name`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var b strings.Builder
+		for rows.Next() {
+			var table, col, typ, dflt string
+			var notnull, pk int
+			if err := rows.Scan(&table, &col, &typ, &notnull, &dflt, &pk); err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(&b, "%s.%s %s nn=%d d=%s pk=%d\n", table, col, typ, notnull, dflt, pk)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		idx, err := db.Query(`
+			SELECT name FROM sqlite_master
+			WHERE type = 'index' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'
+			  AND (tbl_name = 'page_views' OR tbl_name LIKE 'analytics\_%' ESCAPE '\')
+			ORDER BY name`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer idx.Close()
+		for idx.Next() {
+			var name string
+			if err := idx.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(&b, "index %s\n", name)
+		}
+		if err := idx.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	main, file := describe(a.Analytics.DB()), describe(sep.DB())
+	if !strings.Contains(main, "analytics_daily.returned_uv") || !strings.Contains(main, "index idx_analytics_daily_entry") {
+		t.Fatalf("schema description is missing the 0056 objects:\n%s", main)
+	}
+	if main != file {
+		t.Errorf("schema differs\nmigrations:\n%s\nensureSchema:\n%s", main, file)
 	}
 }

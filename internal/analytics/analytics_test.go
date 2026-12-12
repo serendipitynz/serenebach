@@ -65,16 +65,16 @@ func TestRecordAndSummarise(t *testing.T) {
 	s := freshStore(t, 0)
 	ctx := context.Background()
 
-	if err := s.Record(ctx, "v1", "/", 0); err != nil {
+	if err := s.Record(ctx, View{VisitorID: "v1", Path: "/", EntryID: 0}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Record(ctx, "v1", "/entry/1/", 1); err != nil {
+	if err := s.Record(ctx, View{VisitorID: "v1", Path: "/entry/1/", EntryID: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Record(ctx, "v2", "/entry/1/", 1); err != nil {
+	if err := s.Record(ctx, View{VisitorID: "v2", Path: "/entry/1/", EntryID: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Record(ctx, "v3", "/entry/2/", 2); err != nil {
+	if err := s.Record(ctx, View{VisitorID: "v3", Path: "/entry/2/", EntryID: 2}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -85,8 +85,13 @@ func TestRecordAndSummarise(t *testing.T) {
 	if sum.PageViews != 4 {
 		t.Errorf("PageViews = %d, want 4", sum.PageViews)
 	}
-	if sum.UniqueVisitors != 3 {
-		t.Errorf("UniqueVisitors = %d, want 3", sum.UniqueVisitors)
+	// None of the visitors sent the cookie back, so only the upper bound
+	// counts them.
+	if sum.AllVisitors != 3 {
+		t.Errorf("AllVisitors = %d, want 3", sum.AllVisitors)
+	}
+	if sum.UniqueVisitors != 0 {
+		t.Errorf("UniqueVisitors = %d, want 0", sum.UniqueVisitors)
 	}
 }
 
@@ -95,12 +100,12 @@ func TestTopEntries(t *testing.T) {
 	ctx := context.Background()
 
 	for i := 0; i < 5; i++ {
-		_ = s.Record(ctx, "v"+itoa(i), "/entry/1/", 1)
+		_ = s.Record(ctx, View{VisitorID: "v" + itoa(i), Path: "/entry/1/", EntryID: 1})
 	}
 	for i := 0; i < 2; i++ {
-		_ = s.Record(ctx, "v"+itoa(i+10), "/entry/2/", 2)
+		_ = s.Record(ctx, View{VisitorID: "v" + itoa(i+10), Path: "/entry/2/", EntryID: 2})
 	}
-	_ = s.Record(ctx, "other", "/", 0) // home hits must not appear
+	_ = s.Record(ctx, View{VisitorID: "other", Path: "/", EntryID: 0}) // home hits must not appear
 
 	top, err := s.TopEntries(ctx, nil, time.Now().Add(-time.Hour), 10, SortByViews)
 	if err != nil {
@@ -122,13 +127,13 @@ func TestTopEntriesViewsSortLimit(t *testing.T) {
 	ctx := context.Background()
 
 	for i := 0; i < 5; i++ {
-		_ = s.Record(ctx, "v"+itoa(i), "/entry/1/", 1)
+		_ = s.Record(ctx, View{VisitorID: "v" + itoa(i), Path: "/entry/1/", EntryID: 1})
 	}
 	for i := 0; i < 4; i++ {
-		_ = s.Record(ctx, "v"+itoa(i+10), "/entry/2/", 2)
+		_ = s.Record(ctx, View{VisitorID: "v" + itoa(i+10), Path: "/entry/2/", EntryID: 2})
 	}
 	for i := 0; i < 3; i++ {
-		_ = s.Record(ctx, "v"+itoa(i+20), "/entry/3/", 3)
+		_ = s.Record(ctx, View{VisitorID: "v" + itoa(i+20), Path: "/entry/3/", EntryID: 3})
 	}
 
 	top, err := s.TopEntries(ctx, nil, time.Now().Add(-time.Hour), 2, SortByViews)
@@ -151,12 +156,12 @@ func TestTopEntriesViewsSortTieBreak(t *testing.T) {
 	ctx := context.Background()
 
 	for i := 0; i < 3; i++ {
-		_ = s.Record(ctx, "v"+itoa(i), "/entry/1/", 1)
+		_ = s.Record(ctx, View{VisitorID: "v" + itoa(i), Path: "/entry/1/", EntryID: 1})
 	}
 	for i := 0; i < 3; i++ {
-		_ = s.Record(ctx, "v"+itoa(i+10), "/entry/2/", 2)
+		_ = s.Record(ctx, View{VisitorID: "v" + itoa(i+10), Path: "/entry/2/", EntryID: 2})
 	}
-	_ = s.Record(ctx, "other", "/entry/3/", 3)
+	_ = s.Record(ctx, View{VisitorID: "other", Path: "/entry/3/", EntryID: 3})
 
 	top, err := s.TopEntries(ctx, nil, time.Now().Add(-time.Hour), 2, SortByViews)
 	if err != nil {
@@ -186,10 +191,10 @@ func TestTopEntriesViewsSortWithEngagement(t *testing.T) {
 	}
 
 	for i := 0; i < 5; i++ {
-		_ = s.Record(ctx, "v"+itoa(i), "/entry/1/", 1)
+		_ = s.Record(ctx, View{VisitorID: "v" + itoa(i), Path: "/entry/1/", EntryID: 1})
 	}
 	for i := 0; i < 2; i++ {
-		_ = s.Record(ctx, "v"+itoa(i+10), "/entry/2/", 2)
+		_ = s.Record(ctx, View{VisitorID: "v" + itoa(i+10), Path: "/entry/2/", EntryID: 2})
 	}
 
 	top, err := s.TopEntries(ctx, mainDB, time.Now().Add(-time.Hour), 10, SortByViews)
@@ -219,8 +224,8 @@ func TestReturningVisitorsDetected(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Window views
-	_ = s.Record(ctx, "v1", "/", 0) // returning
-	_ = s.Record(ctx, "v2", "/", 0) // new
+	_ = s.Record(ctx, View{VisitorID: "v1", Path: "/", EntryID: 0}) // returning
+	_ = s.Record(ctx, View{VisitorID: "v2", Path: "/", EntryID: 0}) // new
 
 	since := now.Add(-24 * time.Hour)
 	sum, err := s.Summarise(ctx, since)
@@ -247,7 +252,7 @@ func TestRetentionDropsOldRows(t *testing.T) {
 		}
 	}
 	// Plus one fresh row so the table isn't empty after cleanup.
-	_ = s.Record(ctx, "fresh", "/", 0)
+	_ = s.Record(ctx, View{VisitorID: "fresh", Path: "/", EntryID: 0})
 
 	if err := s.CleanupNow(ctx); err != nil {
 		t.Fatal(err)

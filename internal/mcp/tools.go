@@ -107,7 +107,7 @@ func allToolDescriptors() []toolDescriptor {
 		},
 		{
 			Name:        "get_analytics",
-			Description: "First-party analytics summary for the weblog: total page views, unique + returning visitors, and the top entries in the window. `days` chooses the window (default 30).",
+			Description: "First-party analytics summary for the weblog: page views, unique + returning visitors, and the top entries in the window, counting readers only (crawlers excluded). unique_visitors counts visitors whose cookie came back; all_visitors counts every visitor id, including clients that never keep the cookie. `days` chooses the window (default 30).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -501,6 +501,7 @@ func (s *Server) toolGetAnalytics(ctx context.Context, raw json.RawMessage) (str
 		"window_days":     args.Days,
 		"page_views":      summary.PageViews,
 		"unique_visitors": summary.UniqueVisitors,
+		"all_visitors":    summary.AllVisitors,
 		"return_visitors": summary.ReturnVisitors,
 	}
 	// TopEntries returns (entry_id, views, likes, stamps). Title

@@ -1,7 +1,8 @@
 // Package analytics records pageviews for the public side of a weblog and
 // exposes the queries the admin dashboard needs on top of them. Everything
-// is kept first-party: no third-party beacons, no IP / User-Agent logging,
-// just a per-visitor random cookie and the path / entry id being viewed.
+// is kept first-party: no third-party beacons, no IP / User-Agent / full
+// referrer logging — a per-visitor random cookie, the path / entry id being
+// viewed, the class of client and inflow, and the referring host name.
 //
 // Storage is either the main application SQLite database (the default — a
 // single file is still the simplest thing to back up) or a user-configured
@@ -19,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,6 +43,10 @@ type Store struct {
 	ownsConnection bool
 	entryResolver  EntryResolver
 	excludeRequest func(*http.Request) bool
+	siteHosts      []string
+	loc            *time.Location
+	returned       returnedCache
+	rollUpMu       sync.Mutex
 }
 
 // WrapMain returns a Store backed by the main application database. This is
@@ -111,6 +117,36 @@ func (s *Store) WithRequestExclusion(exclude func(*http.Request) bool) *Store {
 	return s
 }
 
+// WithSiteHosts sets the weblog's own host names (besides the request's
+// Host header) so a referrer from one of them counts as navigation inside
+// the site rather than an inflow.
+func (s *Store) WithSiteHosts(hosts []string) *Store {
+	s.siteHosts = hosts
+	return s
+}
+
+// WithLocation sets the time zone daily buckets are cut in. Without one the
+// host clock's zone is used.
+func (s *Store) WithLocation(loc *time.Location) *Store {
+	s.loc = loc
+	return s
+}
+
+func (s *Store) location() *time.Location {
+	if s.loc != nil {
+		return s.loc
+	}
+	return time.Local
+}
+
+// RetentionDays is how long raw page_views rows are kept; 0 means forever.
+func (s *Store) RetentionDays() int {
+	if s == nil {
+		return 0
+	}
+	return s.retentionDays
+}
+
 // entryIDForRequest returns the entry id for a request path, using the
 // injected resolver when available and falling back to EntryIDFromPath.
 func (s *Store) entryIDForRequest(ctx context.Context, path string) int64 {
@@ -122,37 +158,34 @@ func (s *Store) entryIDForRequest(ctx context.Context, path string) int64 {
 	return EntryIDFromPath(path)
 }
 
-func (s *Store) ensureSchema(ctx context.Context) error {
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS page_views (
-			id         INTEGER PRIMARY KEY AUTOINCREMENT,
-			visitor_id TEXT    NOT NULL,
-			path       TEXT    NOT NULL,
-			entry_id   INTEGER NOT NULL DEFAULT 0,
-			created_at INTEGER NOT NULL
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_page_views_created ON page_views(created_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_page_views_entry   ON page_views(entry_id, created_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_page_views_visitor ON page_views(visitor_id, created_at)`,
-	}
-	for _, q := range stmts {
-		if _, err := s.db.ExecContext(ctx, q); err != nil {
-			return fmt.Errorf("analytics: ensure schema: %w", err)
-		}
-	}
-	return nil
+// View is one pageview as the middleware hands it to Record.
+type View struct {
+	VisitorID string
+	Path      string
+	EntryID   int64
+	Agent     AgentClass
+	Source    Source
 }
 
 // Record inserts one pageview. Also triggers a probabilistic cleanup so
 // retention is enforced without a separate cron job. Errors here are never
 // user-visible — callers log them but return 200 to the browser anyway.
-func (s *Store) Record(ctx context.Context, visitorID, path string, entryID int64) error {
+// An empty Agent records a reader and an empty Source.Class a direct visit.
+func (s *Store) Record(ctx context.Context, v View) error {
 	if s == nil || s.db == nil {
 		return nil
 	}
+	if v.Agent == "" {
+		v.Agent = AgentHuman
+	}
+	if v.Source.Class == "" {
+		v.Source.Class = SourceDirect
+	}
 	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO page_views (visitor_id, path, entry_id, created_at)
-		VALUES (?, ?, ?, ?)`, visitorID, path, entryID, time.Now().Unix()); err != nil {
+		INSERT INTO page_views (visitor_id, path, entry_id, created_at, agent_class, source_class, referrer_host, utm_source)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.VisitorID, v.Path, v.EntryID, time.Now().Unix(),
+		string(v.Agent), string(v.Source.Class), v.Source.ReferrerHost, v.Source.UTMSource); err != nil {
 		return fmt.Errorf("analytics: record: %w", err)
 	}
 	n := s.writeCount.Add(1)
@@ -177,9 +210,17 @@ func (s *Store) cleanupOld(ctx context.Context) error {
 	if s.retentionDays <= 0 {
 		return nil
 	}
+	// Raw rows are the only source of the daily aggregates, so a day that
+	// cannot be rolled up must not lose them.
+	if err := s.RollUp(ctx); err != nil {
+		return err
+	}
 	cutoff := time.Now().Add(-time.Duration(s.retentionDays) * 24 * time.Hour).Unix()
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM page_views WHERE created_at < ?`, cutoff); err != nil {
 		return fmt.Errorf("analytics: cleanup: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM analytics_returned_visitors WHERE seen_at < ?`, cutoff); err != nil {
+		return fmt.Errorf("analytics: cleanup returned visitors: %w", err)
 	}
 	return nil
 }
@@ -192,30 +233,48 @@ func (s *Store) CleanupNow(ctx context.Context) error {
 
 // ---- aggregates --------------------------------------------------------
 
-// Summary captures the top-line numbers shown on the admin dashboard.
+// Summary captures the top-line numbers shown on the admin dashboard. Only
+// pageviews classified as AgentHuman are counted.
 type Summary struct {
-	Since          time.Time
-	PageViews      int64
+	Since     time.Time
+	PageViews int64
+	// UniqueVisitors counts visitors whose cookie came back at least once,
+	// so a client that never keeps the cookie does not add one per request.
 	UniqueVisitors int64
+	// AllVisitors counts every visitor id: the upper bound UniqueVisitors
+	// trims.
+	AllVisitors    int64
 	ReturnVisitors int64 // visitor_ids seen before Since
+	// VisitorsSince is where the visitor counts start. They need raw rows,
+	// which are kept only for the retention period, so it can be later
+	// than Since; PageViews also reads the daily aggregates and is not cut.
+	VisitorsSince time.Time
 }
 
 // The window is [since, now]; `now` is taken at call time.
 func (s *Store) Summarise(ctx context.Context, since time.Time) (*Summary, error) {
 	if s == nil || s.db == nil {
-		return &Summary{Since: since}, nil
+		return &Summary{Since: since, VisitorsSince: since}, nil
 	}
-	sum := &Summary{Since: since}
-
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM page_views WHERE created_at >= ?`,
-		since.Unix()).Scan(&sum.PageViews); err != nil {
-		return nil, fmt.Errorf("analytics: total: %w", err)
+	sum := &Summary{Since: since, VisitorsSince: since}
+	if s.retentionDays > 0 {
+		if kept := time.Now().Add(-time.Duration(s.retentionDays) * 24 * time.Hour); kept.After(since) {
+			sum.VisitorsSince = kept
+		}
 	}
 
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(DISTINCT visitor_id) FROM page_views WHERE created_at >= ?`,
-		since.Unix()).Scan(&sum.UniqueVisitors); err != nil {
+	pv, err := s.humanPageViews(ctx, since)
+	if err != nil {
+		return nil, err
+	}
+	sum.PageViews = pv
+
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(DISTINCT p.visitor_id), COUNT(DISTINCT r.visitor_id)
+		FROM page_views p
+		LEFT JOIN analytics_returned_visitors r ON r.visitor_id = p.visitor_id
+		WHERE p.created_at >= ? AND p.agent_class = 'human'`,
+		since.Unix()).Scan(&sum.AllVisitors, &sum.UniqueVisitors); err != nil {
 		return nil, fmt.Errorf("analytics: uniques: %w", err)
 	}
 
@@ -225,7 +284,7 @@ func (s *Store) Summarise(ctx context.Context, since time.Time) (*Summary, error
 	// restricts to those that also appear in the window.
 	if err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(DISTINCT visitor_id) FROM page_views
-		WHERE created_at >= ?
+		WHERE created_at >= ? AND agent_class = 'human'
 		  AND visitor_id IN (
 		      SELECT visitor_id FROM page_views WHERE created_at < ?
 		  )`, since.Unix(), since.Unix()).Scan(&sum.ReturnVisitors); err != nil {
@@ -298,7 +357,7 @@ func (s *Store) collectEntryViews(ctx context.Context, since time.Time) (map[int
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT entry_id, COUNT(*) AS c
 		FROM page_views
-		WHERE entry_id > 0 AND created_at >= ?
+		WHERE entry_id > 0 AND created_at >= ? AND agent_class = 'human'
 		GROUP BY entry_id`, since.Unix())
 	if err != nil {
 		return nil, fmt.Errorf("analytics: top entries: %w", err)
@@ -328,7 +387,7 @@ func (s *Store) collectTopEntryViews(ctx context.Context, since time.Time, limit
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT entry_id, COUNT(*) AS c
 		FROM page_views
-		WHERE entry_id > 0 AND created_at >= ?
+		WHERE entry_id > 0 AND created_at >= ? AND agent_class = 'human'
 		GROUP BY entry_id
 		ORDER BY c DESC, entry_id DESC
 		LIMIT ?`, since.Unix(), limit)
@@ -410,38 +469,6 @@ func buildEntryHits(ids []int64, viewsByID, likesByID, stampsByID map[int64]int6
 		})
 	}
 	return out
-}
-
-type DayPoint struct {
-	Day   string // YYYY-MM-DD
-	Views int64
-}
-
-// DailyViews returns PV counts bucketed by day, oldest first, for the given
-// window.
-func (s *Store) DailyViews(ctx context.Context, since time.Time) ([]DayPoint, error) {
-	if s == nil || s.db == nil {
-		return nil, nil
-	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT date(created_at, 'unixepoch', 'localtime') AS day, COUNT(*) AS c
-		FROM page_views
-		WHERE created_at >= ?
-		GROUP BY day
-		ORDER BY day ASC`, since.Unix())
-	if err != nil {
-		return nil, fmt.Errorf("analytics: daily: %w", err)
-	}
-	defer rows.Close()
-	var out []DayPoint
-	for rows.Next() {
-		var p DayPoint
-		if err := rows.Scan(&p.Day, &p.Views); err != nil {
-			return nil, fmt.Errorf("analytics: scan daily: %w", err)
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 // ---- visitor id + path helpers ----------------------------------------
