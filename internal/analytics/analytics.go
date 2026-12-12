@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -39,6 +40,7 @@ type Store struct {
 	writeCount     atomic.Int64
 	ownsConnection bool
 	entryResolver  EntryResolver
+	excludeRequest func(*http.Request) bool
 }
 
 // WrapMain returns a Store backed by the main application database. This is
@@ -98,6 +100,14 @@ func (s *Store) DB() *sql.DB { return s.db }
 // the same Store so callers can chain it at construction time.
 func (s *Store) WithEntryResolver(resolve EntryResolver) *Store {
 	s.entryResolver = resolve
+	return s
+}
+
+// WithRequestExclusion sets a predicate for requests the middleware must
+// never count (e.g. the blog's own logged-in users), and returns the same
+// Store so callers can chain it at construction time.
+func (s *Store) WithRequestExclusion(exclude func(*http.Request) bool) *Store {
+	s.excludeRequest = exclude
 	return s
 }
 

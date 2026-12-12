@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -43,6 +45,60 @@ func TestAnalyticsExtractsEntryID(t *testing.T) {
 	}
 	if entryID != 1 {
 		t.Errorf("entry_id = %d, want 1", entryID)
+	}
+}
+
+// TestAnalyticsSkipsNonPageResponses covers public URLs that are not pages
+// a reader opened: an uploaded image, a feed, and a 404.
+func TestAnalyticsSkipsNonPageResponses(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+
+	if err := os.MkdirAll(a.Config.ImageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a.Config.ImageDir, "photo.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/img/photo.png", "/rss.xml", "/no-such-page"} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("User-Agent", "Mozilla/5.0 (reader)")
+		req.RemoteAddr = "10.0.0.1:1"
+		w := httptest.NewRecorder()
+		a.Handler().ServeHTTP(w, req)
+		if path == "/img/photo.png" && w.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d, want 200", path, w.Code)
+		}
+	}
+
+	var n int
+	if err := a.DB.QueryRow(`SELECT COUNT(*) FROM page_views`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("non-page responses recorded %d pageviews, want 0", n)
+	}
+}
+
+func TestAnalyticsSkipsLoggedInUser(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+
+	cookie := login(t, a.Handler(), "admin", "changeme")
+	w := authedGET(t, a.Handler(), "/entry/1/", cookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+
+	// login() itself fetches "/" anonymously for a CSRF token, so only the
+	// entry view made under the session is asserted on.
+	var n int
+	if err := a.DB.QueryRow(`SELECT COUNT(*) FROM page_views WHERE path = '/entry/1/'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("logged-in view recorded %d pageviews, want 0", n)
 	}
 }
 

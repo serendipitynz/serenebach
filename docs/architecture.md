@@ -170,11 +170,13 @@ Admin can scope per-author delete: regular-tier users may only remove files they
 
 ## First-party analytics
 
-Every public GET is logged to a `page_views` table so the admin dashboard (`/admin/analytics`) can show a pageview total, unique visitors, returning visitors, top entries, and a daily breakdown. The design is intentionally first-party and privacy-leaning:
+Every public page a reader opens is logged to a `page_views` table so the admin dashboard (`/admin/analytics`) can show a pageview total, unique visitors, returning visitors, top entries, and a daily breakdown. The design is intentionally first-party and privacy-leaning:
 
 - No IP addresses, no User-Agent strings, no referers are stored.
 - Each visitor gets an opaque random cookie (`sb_visitor_id`, HttpOnly, 1-year TTL) for dedup. That's the only identifier on the row.
 - Obvious bot User-Agents (googlebot, bingbot, crawler, spider, …) are filtered out at the middleware before they ever reach the DB.
+- Only GETs the handler answered with `200` and a `text/html` body are counted. The decision is made on the finished response, so uploaded images (`/img/*`), feeds, `sitemap.xml`, `llms.txt`, redirects and 404s never count, whatever their path.
+- Requests from a logged-in user (the blog's own authors checking a post) are not counted.
 - `/admin/*`, static assets, and POST requests are never counted.
 
 Defaults:

@@ -79,7 +79,9 @@ func New(cfg *config.Config) (*App, error) {
 		return nil, err
 	}
 	if analyticsStore != nil {
-		analyticsStore.WithEntryResolver(makeEntryResolver(store, DefaultWID))
+		analyticsStore.
+			WithEntryResolver(makeEntryResolver(store, DefaultWID)).
+			WithRequestExclusion(isLoggedInRequest)
 	}
 	auditStore, err := openAuditStore(cfg, db)
 	if err != nil {
@@ -536,6 +538,13 @@ func mcpHTTPHandler(store *repo.Store, srv *mcp.Server) http.HandlerFunc {
 		r = r.WithContext(mcp.WithAuth(r.Context(), tok.Scope, tok.ID, tok.AuthorID))
 		srv.HandleHTTP(w, r)
 	}
+}
+
+// isLoggedInRequest keeps the blog's own users (checking a draft, previewing
+// a template) out of the pageview counts. It depends on sessions.LoadUser
+// running before the analytics middleware in every group that mounts it.
+func isLoggedInRequest(r *http.Request) bool {
+	return session.UserFrom(r.Context()) != nil
 }
 
 // makeEntryResolver builds an analytics.EntryResolver that maps slug
