@@ -16,12 +16,12 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"fmt"
+	mathrand "math/rand/v2"
 	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -38,8 +38,8 @@ type EntryResolver func(ctx context.Context, path string) int64
 type Store struct {
 	db             *sql.DB
 	retentionDays  int
-	cleanupEvery   int // attempt cleanup roughly once every N writes
-	writeCount     atomic.Int64
+	cleanupEvery   int             // each write sweeps with a 1 in cleanupEvery chance
+	cleanupDraw    func(n int) int // nil means math/rand/v2's IntN
 	ownsConnection bool
 	entryResolver  EntryResolver
 	excludeRequest func(*http.Request) bool
@@ -188,22 +188,26 @@ func (s *Store) Record(ctx context.Context, v View) error {
 		string(v.Agent), string(v.Source.Class), v.Source.ReferrerHost, v.Source.UTMSource); err != nil {
 		return fmt.Errorf("analytics: record: %w", err)
 	}
-	n := s.writeCount.Add(1)
-	if s.shouldCleanup(n) {
+	if s.shouldCleanup() {
 		// Best-effort — never block a request on retention maintenance.
 		_ = s.cleanupOld(ctx)
 	}
 	return nil
 }
 
-func (s *Store) shouldCleanup(writeCount int64) bool {
+func (s *Store) shouldCleanup() bool {
 	if s.retentionDays <= 0 || s.cleanupEvery <= 0 {
 		return false
 	}
-	// Deterministic modulo is fine here: we want the cleanup to run on
-	// roughly 1 in N requests, and spreading it by writeCount keeps a slow
-	// blog from ever running cleanup while a busy one runs it often.
-	return writeCount%int64(s.cleanupEvery) == 0
+	// A draw rather than a per-process write counter: under CGI every
+	// request is a new process, so a counter never reaches N and nothing
+	// would ever be deleted. A persisted "last swept" time would also work,
+	// but reading it costs a query on every pageview.
+	draw := mathrand.IntN
+	if s.cleanupDraw != nil {
+		draw = s.cleanupDraw
+	}
+	return draw(s.cleanupEvery) == 0
 }
 
 func (s *Store) cleanupOld(ctx context.Context) error {

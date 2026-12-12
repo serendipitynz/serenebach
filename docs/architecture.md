@@ -188,7 +188,7 @@ The schema is defined twice: by goose migrations for the main DB, and by `Store.
 
 Defaults:
 
-- **Retention**: 30 days of raw `page_views` rows. Override with `SB_ANALYTICS_RETENTION_DAYS` (any positive integer; `0` keeps rows forever). Old rows are deleted via a probabilistic in-request sweep — no cron required. The daily aggregates are not affected.
+- **Retention**: 30 days of raw `page_views` rows. Override with `SB_ANALYTICS_RETENTION_DAYS` (any positive integer; `0` keeps rows forever). Old rows are deleted by an in-request sweep — no cron required: each recorded pageview has a 1 in 100 chance of running it. A random draw rather than a write counter, because under CGI every request is a new process and a counter would never reach 100. The sweep rolls finished days up first and never deletes rows of a day not rolled up yet. The daily aggregates are not affected.
 - **Storage**: the main application DB. Point `SB_ANALYTICS_DB` at a separate SQLite file when you want to keep analytics away from the weblog content (useful for fast backups of just the blog).
 - **Enable/disable**: on by default. Set `SB_ANALYTICS_DISABLED=1` to turn off recording and the dashboard together.
 
