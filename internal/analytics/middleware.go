@@ -1,9 +1,12 @@
 package analytics
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strings"
+
+	"github.com/go-chi/chi/v5/middleware"
 )
 
 const visitorCookieName = "sb_visitor_id"
@@ -28,8 +31,9 @@ var skipPrefixes = []string{
 }
 
 // Middleware returns a chi-compatible middleware that records one pageview
-// per qualifying request. Nil Store or Record() error = silent drop; we
-// never break a page render over analytics bookkeeping.
+// per qualifying request: a GET that the handler answered with 200 and an
+// HTML body. Nil Store or Record() error = silent drop; we never break a
+// page render over analytics bookkeeping.
 func (s *Store) Middleware(next http.Handler) http.Handler {
 	if s == nil {
 		return next
@@ -37,20 +41,36 @@ func (s *Store) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Ensure the visitor cookie is set even on skipped paths so that
 		// returning visitors on the next GET are recognised immediately.
-		visitorID, fresh := s.ensureVisitorCookie(w, r)
+		visitorID, _ := s.ensureVisitorCookie(w, r)
 
 		if !s.shouldRecord(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// Best effort: log, never block the response.
-		if err := s.Record(r.Context(), visitorID, r.URL.Path, s.entryIDForRequest(r.Context(), r.URL.Path)); err != nil {
+		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		next.ServeHTTP(ww, r)
+		if !isReaderPage(ww) {
+			return
+		}
+
+		// The response is already written, so a reader who closed the tab
+		// would have cancelled r.Context(); the view still happened.
+		ctx := context.WithoutCancel(r.Context())
+		if err := s.Record(ctx, visitorID, r.URL.Path, s.entryIDForRequest(ctx, r.URL.Path)); err != nil {
 			log.Printf("analytics: record: %v", err)
 		}
-		_ = fresh
-		next.ServeHTTP(w, r)
 	})
+}
+
+// isReaderPage decides from the finished response rather than the path:
+// images, feeds, sitemap, llms.txt and 404s share the public URL space with
+// pages, and the Content-Type is the one signal every handler already sets.
+func isReaderPage(ww middleware.WrapResponseWriter) bool {
+	if ww.Status() != http.StatusOK {
+		return false
+	}
+	return strings.HasPrefix(ww.Header().Get("Content-Type"), "text/html")
 }
 
 // ensureVisitorCookie reads the existing visitor cookie or mints a new one
@@ -77,6 +97,9 @@ func (s *Store) ensureVisitorCookie(w http.ResponseWriter, r *http.Request) (str
 
 func (s *Store) shouldRecord(r *http.Request) bool {
 	if r.Method != http.MethodGet {
+		return false
+	}
+	if s.excludeRequest != nil && s.excludeRequest(r) {
 		return false
 	}
 	p := r.URL.Path
