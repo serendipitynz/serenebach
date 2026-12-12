@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -287,6 +288,59 @@ func TestRetentionZeroMeansKeepEverything(t *testing.T) {
 	if n != 1 {
 		t.Errorf("retention=0 should not delete anything; count = %d", n)
 	}
+}
+
+func TestRecordSweepsOnFirstWriteWhenDrawHits(t *testing.T) {
+	s := freshStore(t, 7)
+	var drawnFrom []int
+	s.cleanupDraw = func(n int) int {
+		drawnFrom = append(drawnFrom, n)
+		return 0
+	}
+	insertRaw(t, s, rawView{"old", "/", "human", "direct", "", "", noonDaysAgo(30)})
+
+	if err := s.Record(context.Background(), View{VisitorID: "fresh", Path: "/"}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(drawnFrom, []int{100}) {
+		t.Errorf("draws = %v, want one draw from 100", drawnFrom)
+	}
+	if n := countViews(t, s); n != 1 {
+		t.Errorf("rows after first Record = %d, want 1 (the 30-day-old row swept)", n)
+	}
+}
+
+// Under CGI each pageview is a new process with a new Store, so no write
+// count carries over between them; the sweep must still happen.
+func TestRecordSweepsAcrossOneWriteStores(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "analytics.db")
+	seed, err := Open(path, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertRaw(t, seed, rawView{"old", "/", "human", "direct", "", "", noonDaysAgo(30)})
+	_ = seed.Close()
+
+	// With a 1 in 2 chance, 64 one-write stores all missing is 2^-64.
+	for i := 0; i < 64; i++ {
+		s, err := Open(path, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.cleanupEvery = 2
+		if err := s.Record(context.Background(), View{VisitorID: "v", Path: "/"}); err != nil {
+			t.Fatal(err)
+		}
+		var old int
+		if err := s.DB().QueryRow(`SELECT COUNT(*) FROM page_views WHERE visitor_id = 'old'`).Scan(&old); err != nil {
+			t.Fatal(err)
+		}
+		_ = s.Close()
+		if old == 0 {
+			return
+		}
+	}
+	t.Fatal("no one-write store swept the 30-day-old row")
 }
 
 func TestEntryIDForRequestWithResolver(t *testing.T) {
