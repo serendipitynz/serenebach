@@ -29,6 +29,7 @@ The **Comment mode** field on the entry edit form offers "default", "open", "mod
 - A "default" entry follows the blog's default comment mode. The option names the current blog setting, e.g. "default (weblog: moderated)".
 - An entry set to open, moderated or closed uses that mode whatever the blog setting is. For example, you can keep the blog closed and open just the entries you want comments on.
 - Changing the blog's default comment mode changes every "default" entry at once. If you publish through a static rebuild, rebuild after changing it.
+- You can change the comment mode of several entries at once from the entry list (see "Changing several entries at once" in [Writing and managing entries](entries)).
 
 ## Managing comments
 
