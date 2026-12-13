@@ -1,0 +1,14 @@
+{{define "analyticsChart"}}
+{{if .Empty}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{else}}
+<figure class="line-chart">
+  {{if gt (len .Lines) 1}}<ul class="chart-legend">{{range .Lines}}<li><span class="swatch {{.Class}}"></span>{{.Name}}</li>{{end}}</ul>{{end}}
+  <svg viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="{{.Label}}">
+    {{range .YTicks}}<line class="grid" x1="{{$.Left}}" x2="{{$.Right}}" y1="{{.Y}}" y2="{{.Y}}"></line><text class="tick" x="{{$.Left}}" dx="-6" y="{{.Y}}" dy="0.32em" text-anchor="end">{{.Label}}</text>{{end}}
+    {{range .XTicks}}<text class="tick" x="{{.X}}" y="{{$.Bottom}}" dy="18" text-anchor="middle">{{.Label}}</text>{{end}}
+    {{range .Lines}}<polyline class="line {{.Class}}" points="{{.Points}}"></polyline>{{end}}
+    {{range .Lines}}<text class="end-label" x="{{.EndX}}" y="{{.EndY}}" dy="0.32em">{{.Name}}</text>{{end}}
+    {{range .Bands}}<rect class="band" x="{{.X}}" y="{{$.Top}}" width="{{.Width}}" height="{{$.PlotHeight}}"><title>{{.Title}}</title></rect>{{end}}
+  </svg>
+</figure>
+{{end}}
+{{end}}
