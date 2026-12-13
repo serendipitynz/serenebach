@@ -261,6 +261,7 @@ const (
 	pageCommentsList      = "comments_list"
 	pageCommentSettings   = "comment_settings"
 	pageAnalytics         = "analytics"
+	pageAnalyticsEntry    = "analytics_entry"
 	pageRebuild           = "rebuild"
 	pageSettings          = "settings"
 	pageSettingsBasic     = "settings_basic"
@@ -334,10 +335,18 @@ func loadI18nBundle() *i18n.Bundle {
 	return b
 }
 
+// pagePartials are the extra files a page's template set parses beside
+// layout.html and its own file.
+var pagePartials = map[string][]string{
+	pageAnalytics:      {"analytics_chart.html"},
+	pageAnalyticsEntry: {"analytics_chart.html"},
+}
+
 func loadMainTemplates() map[string]*template.Template {
 	out := map[string]*template.Template{}
-	for _, p := range []string{pageHome, pageEntriesList, pageEntryForm, pagePagesList, pagePageForm, pageImages, pageCategoriesList, pageCategoryForm, pageLinksList, pageLinkForm, pageTagsList, pageUsersList, pageUserForm, pageProfileForm, pageCommentsList, pageCommentSettings, pageAnalytics, pageRebuild, pageSettings, pageSettingsBasic, pageSettingsAI, pageTemplatesList, pageTemplateForm, pageTemplateImport, pageTemplateSettings, pageTemplateOG, pageCustomTags, pageWebhooksList, pageWebhookForm, pageWebhookDeliveries, pageHelp} {
-		t, err := template.New("").Funcs(tmplFuncs).ParseFS(admintpl.FS(), "layout.html", p+".html")
+	for _, p := range []string{pageHome, pageEntriesList, pageEntryForm, pagePagesList, pagePageForm, pageImages, pageCategoriesList, pageCategoryForm, pageLinksList, pageLinkForm, pageTagsList, pageUsersList, pageUserForm, pageProfileForm, pageCommentsList, pageCommentSettings, pageAnalytics, pageAnalyticsEntry, pageRebuild, pageSettings, pageSettingsBasic, pageSettingsAI, pageTemplatesList, pageTemplateForm, pageTemplateImport, pageTemplateSettings, pageTemplateOG, pageCustomTags, pageWebhooksList, pageWebhookForm, pageWebhookDeliveries, pageHelp} {
+		files := append([]string{"layout.html", p + ".html"}, pagePartials[p]...)
+		t, err := template.New("").Funcs(tmplFuncs).ParseFS(admintpl.FS(), files...)
 		if err != nil {
 			panic("admin: parse " + p + ": " + err.Error())
 		}

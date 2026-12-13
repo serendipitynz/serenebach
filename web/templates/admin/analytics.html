@@ -14,6 +14,7 @@
     <div class="label">{{T "analytics.card.pv"}}</div>
     <div class="value">{{.Summary.PageViews}}</div>
     <div class="sub">{{Tf "analytics.card.recentDays" .CurrentDays}}</div>
+    {{if .Compare.Ready}}<div class="sub">{{Tf "analytics.compare.previous" .Compare.Previous.PageViews .Compare.PageViewsChange}}</div>{{end}}
   </div>
   <div class="card">
     <div class="label">{{T "analytics.card.unique"}}</div>
@@ -26,6 +27,22 @@
     <div class="value">{{.Summary.ReturnVisitors}}</div>
     <div class="sub">{{Tf "analytics.card.ofUniques" (percent .Summary.ReturnVisitors .Summary.UniqueVisitors)}}</div>
   </div>
+  {{if .Compare.Ready}}
+  <div class="card">
+    <div class="label">{{T "analytics.card.dailyVisitors"}}</div>
+    <div class="value">{{.Compare.DailyVisitors}}</div>
+    <div class="sub">{{Tf "analytics.compare.previous" .Compare.PrevDailyVisitors .Compare.DailyVisitorsChange}}</div>
+  </div>
+  {{end}}
+</div>
+{{if .Compare.Ready}}<p class="hint">{{Tf "analytics.compare.hint" .Compare.Previous.FirstDay .Compare.Previous.LastDay}}</p>{{end}}
+
+<div class="panel">
+  <div class="panel-head">
+    <h2>{{T "analytics.daily.heading"}}</h2>
+    <span class="hint">{{T "analytics.chart.hint"}}</span>
+  </div>
+  <div class="panel-body">{{template "analyticsChart" .Chart}}</div>
 </div>
 
 <div class="panel">
@@ -45,7 +62,7 @@
       <tbody>
       {{range .Top}}
         <tr>
-          <td class="col-flex-wide"><a href="{{Root}}/entry/{{.EntryID}}/" target="_blank" rel="noopener">{{.Title}} ↗</a></td>
+          <td class="col-flex-wide"><a href="{{Root}}/admin/analytics/entries/{{.EntryID}}?days={{$.CurrentDays}}">{{.Title}}</a> <a href="{{Root}}/entry/{{.EntryID}}/" target="_blank" rel="noopener" aria-label="{{T "analytics.entry.open"}}">↗</a></td>
           <td class="num col-count">{{.Views}}</td>
           <td class="num col-count">{{.Likes}}</td>
           <td class="num col-count">{{.Stamps}}</td>
@@ -152,9 +169,9 @@
 </div>
 
 <div class="panel">
-  <div class="panel-head"><h2>{{T "analytics.daily.heading"}}</h2></div>
+  <div class="panel-head"><h2>{{T "analytics.daily.table"}}</h2></div>
   <div class="panel-body">
-    {{if .Daily}}
+    {{if not .HasDaily}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{else}}
     <table class="listing">
       <thead><tr>
         <th>{{T "analytics.daily.col.day"}}</th>
@@ -166,7 +183,7 @@
       {{range .Daily}}<tr><td>{{.Day}}</td><td class="num">{{.Views}}</td><td class="num">{{.Visitors}}</td><td class="num">{{.BotViews}}</td></tr>{{end}}
       </tbody>
     </table>
-    {{else}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{end}}
+    {{end}}
   </div>
 </div>
 {{end}}
