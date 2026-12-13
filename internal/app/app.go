@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,6 +84,7 @@ func New(cfg *config.Config) (*App, error) {
 			WithEntryResolver(makeEntryResolver(store, DefaultWID)).
 			WithRequestExclusion(isLoggedInRequest).
 			WithSiteHosts(analytics.SiteHostsFrom(siteOrigins(cfg, store))).
+			WithSitePathPrefixes(sitePathPrefixes(cfg, store)).
 			WithLocation(cfg.TZ)
 	}
 	auditStore, err := openAuditStore(cfg, db)
@@ -159,6 +161,7 @@ func applyDevMode(devMode bool) {
 func buildAdminHandler(cfg *config.Config, store *repo.Store, sessions *session.Manager, analyticsStore *analytics.Store, auditStore *mcpaudit.Store) *admin.Handler {
 	rebuilder := admin.NewRebuilderWithImages(cfg.RebuildOutDir, cfg.ImageDir, cfg.TemplateDir, cfg.BasePath)
 	rebuilder.TZ = cfg.TZ
+	rebuilder.AnalyticsBeacon = analyticsStore != nil
 	// Open Graph renderer pre-parses its fonts + default background at
 	// startup. A failure here (missing embedded asset, bad font) logs
 	// and skips the feature rather than refusing to boot — the card
@@ -283,6 +286,19 @@ func (a *App) makeSetupCallback(store *repo.Store, _ *admin.Handler) func(contex
 	}
 }
 
+// sitePathPrefixes is every URL path prefix a page of the weblog can carry
+// in a browser: SB_BASE_PATH, and the path part of the BaseURL stored at
+// startup when static files are published under a sub-directory.
+func sitePathPrefixes(cfg *config.Config, store *repo.Store) []string {
+	prefixes := []string{cfg.BasePath}
+	if w, err := store.WeblogByID(context.Background(), DefaultWID); err == nil && w != nil && w.BaseURL != "" {
+		if u, err := url.Parse(w.BaseURL); err == nil {
+			prefixes = append(prefixes, u.Path)
+		}
+	}
+	return prefixes
+}
+
 // buildRouter assembles the chi router with all middleware groups and
 // mount points. Kept separate so app.New only needs to orchestrate the
 // pieces rather than wire each route inline.
@@ -342,6 +358,7 @@ func buildRouter(
 		r.Use(sessions.LoadUser)
 		if analyticsStore != nil {
 			r.Use(analyticsStore.Middleware)
+			r.Post("/"+analytics.BeaconPath, analyticsStore.ServeBeacon)
 		}
 		publicH.MountMutations(r)
 	})

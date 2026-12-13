@@ -48,6 +48,8 @@ func (s *Store) Middleware(next http.Handler) http.Handler {
 			}()
 		}
 
+		r = r.WithContext(withVisitorID(r.Context(), visitorID))
+
 		if !s.shouldRecord(r) {
 			next.ServeHTTP(w, r)
 			return
@@ -111,11 +113,32 @@ func (s *Store) shouldRecord(r *http.Request) bool {
 	if s.excludeRequest != nil && s.excludeRequest(r) {
 		return false
 	}
-	p := r.URL.Path
+	return !isSkippedPath(r.URL.Path)
+}
+
+func isSkippedPath(p string) bool {
 	for _, pref := range skipPrefixes {
 		if p == pref || strings.HasPrefix(p, pref) {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
+}
+
+type visitorIDKey struct{}
+
+// withVisitorID hands the id the middleware read or minted to the handler,
+// because a freshly minted id exists only on the response's Set-Cookie.
+func withVisitorID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, visitorIDKey{}, id)
+}
+
+func visitorIDFrom(r *http.Request) string {
+	if id, ok := r.Context().Value(visitorIDKey{}).(string); ok && id != "" {
+		return id
+	}
+	if c, err := r.Cookie(visitorCookieName); err == nil && validVisitorID(c.Value) {
+		return c.Value
+	}
+	return ""
 }

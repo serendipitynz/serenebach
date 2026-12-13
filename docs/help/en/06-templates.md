@@ -147,6 +147,7 @@ Setting the **pinned** flag on an entry floats it to the top of the home page an
 | `{blog_name}` | Blog title wrapped in a link to the top page |
 | `{blog_description}` | Blog description |
 | `{csrf_token}` | CSRF token for public POST forms |
+| `{analytics_beacon}` | A `<script>` that records analytics for statically rebuilt HTML. Empty on dynamic pages and when analytics is disabled (see "Analytics" in [Static rebuild and publishing](11-rebuild-publishing.md)). A Serene Bach extension; SB3 templates without it keep working unchanged. |
 | `{custom_xxx}` | User-defined custom tags. The name and value registered in the admin panel are expanded here. |
 
 ### Pagination tags

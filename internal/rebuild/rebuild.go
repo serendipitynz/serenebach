@@ -77,6 +77,10 @@ type Options struct {
 	// the deployed binary renders identical archives regardless of
 	// the host clock.
 	TZ *time.Location
+	// AnalyticsBeacon makes {analytics_beacon} emit the pageview script.
+	// Set it only when the binary records analytics; otherwise the script
+	// posts to an endpoint that is not mounted.
+	AnalyticsBeacon bool
 }
 
 // Build generates the full static snapshot.
@@ -119,7 +123,8 @@ func Build(ctx context.Context, store *repo.Store, opts Options) (*Report, error
 		WithBasePath(opts.BasePath).
 		WithCustomTags(data.customTags).
 		WithTZ(opts.TZ).
-		WithSearchForm(env.weblog.StaticSearchFormEnabled)
+		WithSearchForm(env.weblog.StaticSearchFormEnabled).
+		WithAnalyticsBeacon(opts.AnalyticsBeacon)
 	finalOut := opts.OutDir
 	rep := &Report{OutDir: finalOut}
 

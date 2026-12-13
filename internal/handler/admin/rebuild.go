@@ -40,6 +40,8 @@ type Rebuilder struct {
 	// rebuild.Build, preserving the historical behaviour for
 	// callers that haven't been updated.
 	TZ *time.Location
+	// AnalyticsBeacon is forwarded to rebuild.Options.
+	AnalyticsBeacon bool
 
 	mu       sync.Mutex
 	running  bool
@@ -75,13 +77,14 @@ func (rb *Rebuilder) Run(ctx context.Context, store *repo.Store, wid int64) (*re
 	}()
 
 	return rebuild.Build(ctx, store, rebuild.Options{
-		OutDir:         rb.OutDir,
-		WID:            wid,
-		EntryListLimit: rebuild.DefaultEntryListSize,
-		BasePath:       rb.BasePath,
-		ImageDir:       rb.ImageDir,
-		TemplateDir:    rb.TemplateDir,
-		TZ:             rb.TZ,
+		OutDir:          rb.OutDir,
+		WID:             wid,
+		EntryListLimit:  rebuild.DefaultEntryListSize,
+		BasePath:        rb.BasePath,
+		ImageDir:        rb.ImageDir,
+		TemplateDir:     rb.TemplateDir,
+		TZ:              rb.TZ,
+		AnalyticsBeacon: rb.AnalyticsBeacon,
 	})
 }
 

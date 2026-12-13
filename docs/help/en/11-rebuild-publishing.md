@@ -61,6 +61,14 @@ server {
 }
 ```
 
+## Analytics
+
+When the web server returns static files directly, the Serene Bach process never sees those page views, so analytics records nothing. To record them, place the `{analytics_beacon}` tag in the template (just before `</body>`, for example) and rebuild.
+
+- Only the rebuilt HTML carries a small `<script>`, which reports the view to `/analytics/beacon` when the page opens. Like the comment form, it posts to the Serene Bach process on the same host; serving static files and the process from different hosts is not supported.
+- On dynamically served pages the tag is empty and the process records the view as before, so placing the tag never counts one view twice.
+- Crawlers that do not run JavaScript, and readers who have it turned off, are not recorded on statically served pages.
+
 ## When to rebuild
 
 Saving an entry doesn't update already-written HTML. After editing entries or settings, rerun the rebuild.

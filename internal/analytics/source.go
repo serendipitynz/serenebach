@@ -70,9 +70,13 @@ var socialUTMValues = []string{
 // siteHosts are the weblog's own host names besides r.Host; a referrer on
 // one of them is navigation inside the site, not an inflow.
 func ClassifySource(r *http.Request, siteHosts []string) Source {
-	src := Source{UTMSource: normaliseUTM(r.URL.Query().Get("utm_source"))}
-	host := referrerHost(r.Referer())
-	internal := host != "" && isSiteHost(host, r.Host, siteHosts)
+	return classifySource(r.Referer(), r.URL.Query().Get("utm_source"), r.Host, siteHosts)
+}
+
+func classifySource(referrer, utmSource, requestHost string, siteHosts []string) Source {
+	src := Source{UTMSource: normaliseUTM(utmSource)}
+	host := referrerHost(referrer)
+	internal := host != "" && isSiteHost(host, requestHost, siteHosts)
 	switch {
 	case host != "" && !internal:
 		src.ReferrerHost = host
