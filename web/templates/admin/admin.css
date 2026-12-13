@@ -693,6 +693,13 @@ table.listing td.cell-clamp-host {
   word-break: break-word;
   max-height: 3em;
 }
+/* A requested path is client-supplied and can run to a kilobyte; it wraps
+   rather than ellipsizes because the end is what tells two paths apart. */
+table.listing td.cell-path {
+  white-space: normal;
+  max-width: 0;
+  overflow-wrap: anywhere;
+}
 .cell-clickable { cursor: pointer; color: var(--accent); }
 .cell-clickable:hover { background: var(--surface-alt); text-decoration: underline; }
 

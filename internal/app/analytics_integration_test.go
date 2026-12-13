@@ -472,3 +472,43 @@ func TestAdminAnalyticsDailyTableKeepsCrawlerOnlyDays(t *testing.T) {
 		t.Errorf("daily table does not list today's crawler-only row")
 	}
 }
+
+// TestAnalyticsCountsNotFound covers a URL that is no page (answered by the
+// public catch-all) and an entry route whose handler finds nothing.
+func TestAnalyticsCountsNotFound(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+	for _, path := range []string{"/no-such-page.html", "/entry/9999/"} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("User-Agent", "Mozilla/5.0 (reader)")
+		w := httptest.NewRecorder()
+		a.Handler().ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("GET %s status = %d, want 404", path, w.Code)
+		}
+	}
+	cookie := login(t, a.Handler(), "admin", "changeme")
+	if w := authedGET(t, a.Handler(), "/no-such-page.html", cookie); w.Code != http.StatusNotFound {
+		t.Fatalf("logged-in status = %d, want 404", w.Code)
+	}
+
+	got, err := a.Analytics.NotFoundPaths(context.Background(), time.Now().Add(-time.Hour), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := map[string]int64{}
+	for _, p := range got.Paths {
+		hits[p.Path] = p.ReaderHits + p.OtherHits
+	}
+	if hits["/no-such-page.html"] != 1 || hits["/entry/9999/"] != 1 {
+		t.Errorf("not-found hits = %v, want one each for /no-such-page.html and /entry/9999/ (the logged-in miss left out)", hits)
+	}
+
+	w := authedGET(t, a.Handler(), "/admin/analytics?days=7", cookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("dashboard status = %d", w.Code)
+	}
+	if body := w.Body.String(); !strings.Contains(body, "<code>/no-such-page.html</code>") {
+		t.Error("dashboard does not list the missed URL")
+	}
+}
