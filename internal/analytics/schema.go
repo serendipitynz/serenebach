@@ -5,8 +5,9 @@ import (
 	"fmt"
 )
 
-// The DDL here mirrors migrations/0007_analytics.sql and
-// migrations/0056_analytics_classes.sql. goose only runs against the main
+// The DDL here mirrors migrations/0007_analytics.sql,
+// migrations/0056_analytics_classes.sql and
+// migrations/0057_analytics_not_found.sql. goose only runs against the main
 // DB, so a separate SB_ANALYTICS_DB file is created and upgraded from here;
 // a change to either side has to land in both.
 
@@ -66,6 +67,14 @@ var aggregateDDL = []string{
 		utm_source    TEXT    NOT NULL,
 		pv            INTEGER NOT NULL,
 		PRIMARY KEY (day, agent_class, source_class, referrer_host, utm_source)
+	)`,
+	`CREATE TABLE IF NOT EXISTS analytics_not_found (
+		day         TEXT    NOT NULL,
+		path        TEXT    NOT NULL,
+		agent_class TEXT    NOT NULL,
+		hits        INTEGER NOT NULL,
+		last_seen   INTEGER NOT NULL,
+		PRIMARY KEY (day, path, agent_class)
 	)`,
 	`CREATE TABLE IF NOT EXISTS analytics_meta (
 		key   TEXT PRIMARY KEY,

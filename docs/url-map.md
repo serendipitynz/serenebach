@@ -71,7 +71,7 @@ Every route the running server exposes, split between the public surface and the
 | `/admin/comments/{id}/approve` | Approve (POST) |
 | `/admin/comments/{id}/hide` | Soft-hide (POST) |
 | `/admin/comments/{id}/delete` | Hard delete (POST) |
-| `/admin/analytics` | First-party analytics dashboard (`?days=7|30|90`): daily PV / UV chart, comparison with the previous period, client and inflow breakdowns |
+| `/admin/analytics` | First-party analytics dashboard (`?days=7|30|90`): daily PV / UV chart, comparison with the previous period, client and inflow breakdowns, URLs answered with 404 |
 | `/admin/analytics/entries/{id}` | Per-entry analytics (`?days=…`): daily PV chart, inflow classes, referring hosts and `utm_source`. Linked from the dashboard's top entries |
 | `/admin/templates` | Design — list (drag-drop reorder, activate, delete, export) |
 | `/admin/templates/settings` | Design — pin archive / profile template (GET + POST) |

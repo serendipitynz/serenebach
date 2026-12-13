@@ -169,6 +169,36 @@
 </div>
 
 <div class="panel">
+  <div class="panel-head">
+    <h2>{{T "analytics.notFound.heading"}}</h2>
+    <span class="hint">{{T "analytics.notFound.hint"}}</span>
+  </div>
+  <div class="panel-body">
+    {{if .NotFound.Paths}}
+    <table class="listing">
+      <thead><tr>
+        <th class="col-flex-wide">{{T "analytics.notFound.col.path"}}</th>
+        <th class="col-count">{{T "analytics.notFound.col.readers"}}</th>
+        <th class="col-count">{{T "analytics.notFound.col.others"}}</th>
+        <th class="col-date">{{T "analytics.notFound.col.last"}}</th>
+      </tr></thead>
+      <tbody>
+      {{range .NotFound.Paths}}
+        <tr>
+          <td class="col-flex-wide cell-path"><code>{{.Path}}</code></td>
+          <td class="num col-count">{{.ReaderHits}}</td>
+          <td class="num col-count">{{.OtherHits}}</td>
+          <td class="col-date">{{.LastSeen.Format "2006-01-02"}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}<p class="hint">{{T "analytics.notFound.empty"}}</p>{{end}}
+    {{with .NotFoundSinceLabel}}<p class="hint">{{Tf "analytics.notFound.since" .}}</p>{{end}}
+  </div>
+</div>
+
+<div class="panel">
   <div class="panel-head"><h2>{{T "analytics.daily.table"}}</h2></div>
   <div class="panel-body">
     {{if not .HasDaily}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{else}}

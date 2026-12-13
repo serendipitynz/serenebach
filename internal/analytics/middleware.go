@@ -25,7 +25,7 @@ var skipPrefixes = []string{
 
 // Middleware returns a chi-compatible middleware that records one pageview
 // per qualifying request: a GET that the handler answered with 200 and an
-// HTML body. Crawlers are recorded too, under their AgentClass. Nil Store or
+// HTML body. A GET answered with 404 is counted in the not-found list. Crawlers are recorded too, under their AgentClass. Nil Store or
 // Record() error = silent drop; we never break a page render over analytics
 // bookkeeping.
 func (s *Store) Middleware(next http.Handler) http.Handler {
@@ -57,6 +57,14 @@ func (s *Store) Middleware(next http.Handler) http.Handler {
 
 		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 		next.ServeHTTP(ww, r)
+		if ww.Status() == http.StatusNotFound {
+			if storablePath(r.URL.Path) {
+				if err := s.RecordNotFound(ctx, r.URL.Path, ClassifyAgent(r.UserAgent())); err != nil {
+					log.Printf("analytics: record not found: %v", err)
+				}
+			}
+			return
+		}
 		if !isReaderPage(ww) {
 			return
 		}

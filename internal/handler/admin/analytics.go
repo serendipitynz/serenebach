@@ -70,11 +70,17 @@ type analyticsPageData struct {
 	SourceTotal int64
 	Referrers   []analytics.SourceCount
 	UTMSources  []analytics.SourceCount
+	NotFound    analytics.NotFoundReport
+	// NotFoundSinceLabel is set when the 404 list starts later than the
+	// window because older days are past retention.
+	NotFoundSinceLabel string
 }
 
 // analyticsTopSources is how many hosts / utm_source values the inflow
 // panel lists.
 const analyticsTopSources = 10
+
+const analyticsNotFoundPaths = 20
 
 func (h *Handler) mountAnalytics(r chi.Router) {
 	r.Get("/analytics", h.analyticsHome)
@@ -177,6 +183,14 @@ func (h *Handler) loadAnalyticsBreakdowns(r *http.Request, since time.Time, data
 		log.Printf("admin.analytics: utm sources: %v", err)
 	} else {
 		data.UTMSources = utms
+	}
+	if nf, err := h.Analytics.NotFoundPaths(ctx, since, analyticsNotFoundPaths); err != nil {
+		log.Printf("admin.analytics: not found: %v", err)
+	} else {
+		data.NotFound = nf
+		if from := nf.Since.Format("2006-01-02"); from > since.Format("2006-01-02") {
+			data.NotFoundSinceLabel = from
+		}
 	}
 }
 

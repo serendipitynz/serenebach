@@ -88,7 +88,7 @@ sqlite3 /var/lib/serenebach/blog.db ".backup /backup/blog.db"
 | `SB_TURNSTILE_SECRET` | Cloudflare Turnstile のシークレット |
 | `SB_ANALYTICS_DISABLED` | `1` でアクセス解析を停止します |
 | `SB_ANALYTICS_DB` | アクセス解析用 SQLite データベースのパス |
-| `SB_ANALYTICS_RETENTION_DAYS` | アクセス解析の生データの保持日数。日別の集計 (PV・UV・流入元) は期間を過ぎても残ります |
+| `SB_ANALYTICS_RETENTION_DAYS` | アクセス解析の生データと「見つからなかった URL」の一覧の保持日数。日別の集計 (PV・UV・流入元) は期間を過ぎても残ります |
 | `SB_AI_SECRET` | AI 設定の API キー暗号化に使う秘密値 |
 | `SB_MCP_AUDIT_DB` | MCP の書き込み監査ログを別 SQLite ファイルに分けたい場合のパス |
 | `SB_TRUSTED_PROXIES` | 前段にあるリバースプロキシ・CDN をすべて並べた CIDR 一覧 (カンマ区切り)。`X-Forwarded-For` を右から見て、この一覧に含まれない最初のアドレスを訪問者の IP とします |

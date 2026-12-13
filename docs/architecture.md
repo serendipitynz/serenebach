@@ -196,6 +196,8 @@ The comparison with the previous period sets the window shown against the same n
 
 The per-entry page (`/admin/analytics/entries/{id}`) shows the entry's daily reader PV and its inflow classes from `analytics_daily` plus the raw rows, so both outlive the retention. It draws no per-entry UV: adding up the daily rows of every path and inflow class the entry was reached by would count a reader twice. Referring hosts and `utm_source` come from raw rows only, because `analytics_daily_referrers` is kept per site, not per entry; when the window outruns the retention the page says from which day they are counted.
 
+**URLs not found.** The same middleware counts a public GET answered with 404 into `analytics_not_found`, one row per day, path and client class, so a scanner sending thousands of misses adds hits rather than rows. The path is refused when it is over 1 KiB, not valid UTF-8 or carries a control character, the same rule as the beacon's. Misses never reach `page_views` or any page view report. There is no rollup: the list is for finding links to fix or redirect now, so the retention sweep deletes rows past `SB_ANALYTICS_RETENTION_DAYS` outright. The dashboard puts paths readers hit first, because a crawler probing for `/wp-login.php` is noise and a reader following a dead link is a link to fix. A static rebuild has no 404 the binary answers — the web server does — so a statically served site lists only the misses that reach the dynamic side.
+
 The schema is defined twice: by goose migrations for the main DB, and by `Store.ensureSchema` for a separate `SB_ANALYTICS_DB` file, which also upgrades a file created by an older version. A test compares the two.
 
 Defaults:
