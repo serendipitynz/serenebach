@@ -247,6 +247,9 @@ func (s *Store) cleanupOld(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM analytics_returned_visitors WHERE seen_at < ?`, cutoff); err != nil {
 		return fmt.Errorf("analytics: cleanup returned visitors: %w", err)
 	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM analytics_not_found WHERE day < ?`, s.notFoundKeptFrom()); err != nil {
+		return fmt.Errorf("analytics: cleanup not found: %w", err)
+	}
 	return nil
 }
 

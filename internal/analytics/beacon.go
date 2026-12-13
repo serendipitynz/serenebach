@@ -64,19 +64,29 @@ func (s *Store) beaconView(r *http.Request) (View, bool) {
 	}, true
 }
 
+// storablePath refuses what should not be written to the database as a
+// path: both the beacon body and a request URL that missed are supplied by
+// the client.
+func storablePath(p string) bool {
+	if !strings.HasPrefix(p, "/") || len(p) > maxPathLen || !utf8.ValidString(p) {
+		return false
+	}
+	for _, r := range p {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // beaconPagePath turns a browser location path into the form the
 // middleware records: site prefix stripped and a static host's explicit
 // index.html dropped, so a page counts under one path however it was
 // served. A path the middleware would never record is refused, since the
 // body is client-supplied.
 func (s *Store) beaconPagePath(p string) (string, bool) {
-	if !strings.HasPrefix(p, "/") || len(p) > maxPathLen || !utf8.ValidString(p) {
+	if !storablePath(p) {
 		return "", false
-	}
-	for _, r := range p {
-		if unicode.IsControl(r) {
-			return "", false
-		}
 	}
 	for _, pref := range s.pathPrefixes {
 		if p == pref {
