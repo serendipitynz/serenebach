@@ -997,6 +997,37 @@ table.listing td.cell-path {
 .list-search button:hover { background: var(--accent-soft); color: var(--accent-hover); }
 .list-search-clear { color: var(--text-muted); font-size: 0.8rem; }
 
+/* Entry list bulk-action bar. The row checkboxes join this form through
+   their form="" attribute: each row already holds its own delete form,
+   and forms cannot nest. */
+.list-bulk {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.85rem;
+}
+.list-bulk select {
+  width: auto;
+  max-width: 100%;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+.list-bulk button {
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  color: var(--text);
+  cursor: pointer;
+}
+.list-bulk button:hover { background: var(--accent-soft); color: var(--accent-hover); }
+.col-check { width: 2rem; text-align: center; }
+
 /* Filter tabs on the comments list — flat inline links, the active
    one bolded + accented so the moderator can tell at a glance which
    status they're filtered to. */
@@ -2144,6 +2175,7 @@ dl.kv dd { margin: 0; word-break: break-word; white-space: pre-wrap; }
   }
   .listing-cards td.col-primary { font-size: 1rem; font-weight: 500; margin-bottom: 0.25rem; }
   .listing-cards td.col-drag { display: none; }
+  .listing-cards td.col-check { float: right; padding: 0; }
   /* Action buttons group on their own row, pushed apart from the meta
      fields by a subtle rule so the card reads as meta → divider → actions. */
   .listing-cards td.col-actions {

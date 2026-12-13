@@ -164,6 +164,24 @@ For templates, pinned entries expose the `{entry_pinned}` tag (value `pinned` or
 
 The **Entries** list supports title search and status filtering. Click a title to open the editor. The arrow opens the public page in a new tab for published entries.
 
+### Changing several entries at once
+
+Tick the checkboxes at the left of the entry list, choose an action from **With selected entries** above the list, and press **Apply** to change every selected entry at once. The checkbox in the header row selects every entry on the current page.
+
+| Action | What it does |
+| --- | --- |
+| Change comment mode | Sets the entries' comment mode to "default", "open", "moderated" or "closed" |
+| Change status | Switches between published, draft and closed |
+| Change category | Moves the entries to the chosen category, or to uncategorized |
+| Delete entries | Deletes the selected entries after a confirmation dialog. Deleted entries cannot be restored |
+
+- After the action, the list shows how many entries changed. Entries already in the requested state are not counted.
+- Regular users can change only their own entries. Entries you may not edit, and entries someone else deleted first, stay as they are and are counted separately.
+- With "auto-rebuild on publish" enabled, the static rebuild runs once, after the whole action. Deleted entries' HTML files leave the static output directory in that rebuild (or in the next manual rebuild when auto-rebuild is off).
+- Webhooks are sent per entry, as when you edit entries one at a time: publishing a draft sends `entry.published`, changing a published entry sends `entry.updated`, and deleting sends `entry.deleted`.
+
+For example, before switching the blog's default comment mode, you can set your older entries to closed in one go.
+
 ## Related pages
 
 - [Categories and tags](categories-tags)

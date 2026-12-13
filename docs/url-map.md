@@ -42,6 +42,7 @@ Every route the running server exposes, split between the public surface and the
 | `/admin/` | Dashboard (counters + recent entries + quick links) |
 | `/admin/entries` | Entry list (all statuses) |
 | `/admin/entries/new` | New entry form (GET + POST) |
+| `/admin/entries/bulk` | Apply one action to the selected entries: comment mode, status, category or delete (POST) |
 | `/admin/entries/{id}/edit` | Edit form (GET + POST) |
 | `/admin/entries/{id}/delete` | Delete (POST) |
 | `/admin/images` | File library (images / audio / documents / movies) + drop-zone upload (GET = gallery, POST = upload, `?format=json` for the editor picker) |
