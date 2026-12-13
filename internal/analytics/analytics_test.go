@@ -399,3 +399,23 @@ func itoa(n int) string {
 	}
 	return string(buf[i:])
 }
+
+func TestSummariseClipsVisitorsOnlyPastRetentionDay(t *testing.T) {
+	s := freshStore(t, 30)
+	ctx := context.Background()
+	same := time.Now().Add(-30 * 24 * time.Hour)
+	sum, err := s.Summarise(ctx, same)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sum.VisitorsSince.Equal(sum.Since) {
+		t.Errorf("window equal to retention: VisitorsSince = %v, want since %v", sum.VisitorsSince, sum.Since)
+	}
+	sum, err = s.Summarise(ctx, time.Now().Add(-90*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sum.VisitorsSince.After(sum.Since) {
+		t.Errorf("window past retention: VisitorsSince = %v, want clipped", sum.VisitorsSince)
+	}
+}

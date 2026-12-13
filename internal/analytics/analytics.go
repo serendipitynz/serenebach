@@ -285,8 +285,12 @@ func (s *Store) Summarise(ctx context.Context, since time.Time) (*Summary, error
 		return &Summary{Since: since, VisitorsSince: since}, nil
 	}
 	sum := &Summary{Since: since, VisitorsSince: since}
+	// Compared by day: the cutoff is taken a moment after the caller took
+	// since, so with retention equal to the window it would always be
+	// later and the dashboard would always say the counts are cut.
 	if s.retentionDays > 0 {
-		if kept := time.Now().Add(-time.Duration(s.retentionDays) * 24 * time.Hour); kept.After(since) {
+		loc := s.location()
+		if kept := time.Now().Add(-time.Duration(s.retentionDays) * 24 * time.Hour); dayKey(kept, loc) > dayKey(since, loc) {
 			sum.VisitorsSince = kept
 		}
 	}
