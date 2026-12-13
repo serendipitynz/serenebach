@@ -190,6 +190,12 @@ Every public page a reader opens is logged to a `page_views` table so the admin 
 
 **Daily aggregates.** Finished days are rolled up from `page_views` into `analytics_daily` (day, path, entry id, client class, inflow class, PV, UV, returned UV), `analytics_daily_totals` (day, client class, PV, UV, returned UV — UV cannot be summed across paths, so the site-wide figure has its own table) and `analytics_daily_referrers` (day, client class, inflow class, host, `utm_source`, PV). These are kept forever; only the raw rows expire. `analytics_meta.rolled_through` records the last day rolled up, and every report reads the daily tables up to that day and the raw rows after it. The rollup runs before each retention sweep (so a day is never deleted before it is copied) and when the dashboard loads; day boundaries follow `SB_TZ`. The headline UV and returning-visitor cards need raw rows, so for a window longer than the retention they are counted over the retained days and say so.
 
+**Dashboard.** The daily PV and UV chart is inline SVG built on the server (`internal/handler/admin/analytics_chart.go`): no chart library, no script, and the hover readout is a native `<title>` on a full-height band per day. Days without views are drawn as zeros so the x axis stays evenly spaced in time. The UV line is the per-day count of visitors whose cookie came back.
+
+The comparison with the previous period sets the window shown against the same number of days just before it. It compares reader PV and **unique visitors per day**, not the headline UV: unique visitors over a whole period need raw rows, which a previous period past the retention no longer has, while per-day UV is kept in `analytics_daily_totals` forever. Today is still in progress, so the current period ends on a partial day.
+
+The per-entry page (`/admin/analytics/entries/{id}`) shows the entry's daily reader PV and its inflow classes from `analytics_daily` plus the raw rows, so both outlive the retention. It draws no per-entry UV: adding up the daily rows of every path and inflow class the entry was reached by would count a reader twice. Referring hosts and `utm_source` come from raw rows only, because `analytics_daily_referrers` is kept per site, not per entry; when the window outruns the retention the page says from which day they are counted.
+
 The schema is defined twice: by goose migrations for the main DB, and by `Store.ensureSchema` for a separate `SB_ANALYTICS_DB` file, which also upgrades a file created by an older version. A test compares the two.
 
 Defaults:
