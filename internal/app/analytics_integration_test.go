@@ -403,3 +403,47 @@ func TestAnalyticsSchemaMatchesSeparateFile(t *testing.T) {
 		t.Errorf("schema differs\nmigrations:\n%s\nensureSchema:\n%s", main, file)
 	}
 }
+
+func TestAdminAnalyticsShowsChartAndEntryDetail(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+	ctx := context.Background()
+	for _, v := range []analytics.View{
+		{VisitorID: "v1", Path: "/entry/1/", EntryID: 1, Source: analytics.Source{Class: analytics.SourceReferral, ReferrerHost: "example.org"}},
+		{VisitorID: "v2", Path: "/entry/1/", EntryID: 1, Source: analytics.Source{Class: analytics.SourceSocial, UTMSource: "mastodon"}},
+	} {
+		if err := a.Analytics.Record(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cookie := login(t, a.Handler(), "admin", "changeme")
+
+	w := authedGET(t, a.Handler(), "/admin/analytics?days=7", cookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("dashboard status = %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{`<svg viewBox="0 0 720 220"`, `class="line s1"`, `class="line s2"`, "前の期間", "/admin/analytics/entries/1?days=7"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+
+	w = authedGET(t, a.Handler(), "/admin/analytics/entries/1?days=7", cookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("entry page status = %d", w.Code)
+	}
+	body = w.Body.String()
+	for _, want := range []string{`class="line s1"`, "日別の PV", "流入元", "example.org", "mastodon"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("entry page missing %q", want)
+		}
+	}
+	if strings.Contains(body, `class="line s2"`) {
+		t.Error("entry chart should carry PV only")
+	}
+
+	if w := authedGET(t, a.Handler(), "/admin/analytics/entries/abc", cookie); w.Code != http.StatusNotFound {
+		t.Errorf("non-numeric id status = %d, want 404", w.Code)
+	}
+}

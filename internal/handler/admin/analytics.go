@@ -59,6 +59,8 @@ type analyticsPageData struct {
 	VisitorsSinceLabel string
 	Top                []topRow
 	Daily              []analytics.DayPoint
+	Chart              lineChart
+	Compare            periodComparison
 	Agents             []analytics.ClassCount
 	AgentTotal         int64
 	Sources            []analytics.ClassCount
@@ -73,6 +75,19 @@ const analyticsTopSources = 10
 
 func (h *Handler) mountAnalytics(r chi.Router) {
 	r.Get("/analytics", h.analyticsHome)
+	r.Get("/analytics/entries/{id}", h.analyticsEntry)
+}
+
+// analyticsDays reads ?days=, accepting 1..365 and falling back to 30.
+func analyticsDays(r *http.Request) int {
+	if n, err := strconv.Atoi(r.URL.Query().Get("days")); err == nil && n > 0 && n <= 365 {
+		return n
+	}
+	return 30
+}
+
+func analyticsSince(days int) time.Time {
+	return time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 }
 
 func (h *Handler) analyticsHome(w http.ResponseWriter, r *http.Request) {
@@ -91,14 +106,10 @@ func (h *Handler) analyticsHome(w http.ResponseWriter, r *http.Request) {
 		renderMain(w, r, pageAnalytics, data)
 		return
 	}
-	if raw := r.URL.Query().Get("days"); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 365 {
-			data.CurrentDays = n
-		}
-	}
+	data.CurrentDays = analyticsDays(r)
 	data.CurrentSort = parseTopSort(r.URL.Query().Get("sort"))
 
-	since := time.Now().Add(-time.Duration(data.CurrentDays) * 24 * time.Hour)
+	since := analyticsSince(data.CurrentDays)
 
 	sum, err := h.Analytics.Summarise(r.Context(), since)
 	if err != nil {
@@ -117,10 +128,16 @@ func (h *Handler) analyticsHome(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Top = h.enrichTopRows(r, hits)
 
-	if daily, err := h.Analytics.DailyViews(r.Context(), since); err != nil {
+	if daily, err := h.Analytics.DailySeries(r.Context(), since); err != nil {
 		log.Printf("admin.analytics: daily: %v", err)
 	} else {
 		data.Daily = daily
+		data.Chart = siteChart(r, daily)
+	}
+	if cmp, err := h.Analytics.ComparePeriods(r.Context(), since); err != nil {
+		log.Printf("admin.analytics: compare: %v", err)
+	} else {
+		data.Compare = newPeriodComparison(cmp)
 	}
 
 	h.loadAnalyticsBreakdowns(r, since, &data)
@@ -179,14 +196,154 @@ func parseTopSort(raw string) analytics.TopEntrySort {
 func (h *Handler) enrichTopRows(r *http.Request, hits []analytics.EntryHit) []topRow {
 	out := make([]topRow, 0, len(hits))
 	for _, hit := range hits {
-		e, err := h.Store.EntryByID(r.Context(), h.wid(), hit.EntryID)
-		title := "entry " + strconv.FormatInt(hit.EntryID, 10)
-		if err == nil && e.Title != "" {
-			title = e.Title
-		} else if err != nil && !errors.Is(err, repo.ErrNotFound) {
-			log.Printf("admin.analytics: enrich %d: %v", hit.EntryID, err)
-		}
-		out = append(out, topRow{EntryHit: hit, Title: title})
+		out = append(out, topRow{EntryHit: hit, Title: h.entryTitle(r, hit.EntryID)})
 	}
 	return out
+}
+
+// periodComparison is analytics.Comparison with the change already
+// formatted, so the template only prints.
+type periodComparison struct {
+	analytics.Comparison
+	Ready               bool
+	PageViewsChange     string
+	DailyVisitors       string
+	PrevDailyVisitors   string
+	DailyVisitorsChange string
+}
+
+func newPeriodComparison(c analytics.Comparison) periodComparison {
+	return periodComparison{
+		Comparison:          c,
+		Ready:               c.Previous.Days > 0,
+		PageViewsChange:     changeLabel(float64(c.Current.PageViews), float64(c.Previous.PageViews)),
+		DailyVisitors:       strconv.FormatFloat(c.Current.DailyVisitors, 'f', 1, 64),
+		PrevDailyVisitors:   strconv.FormatFloat(c.Previous.DailyVisitors, 'f', 1, 64),
+		DailyVisitorsChange: changeLabel(c.Current.DailyVisitors, c.Previous.DailyVisitors),
+	}
+}
+
+// changeLabel renders the relative change from prev to cur. With nothing in
+// the previous period there is no ratio to show.
+func changeLabel(cur, prev float64) string {
+	if prev == 0 {
+		return "—"
+	}
+	pct := (cur - prev) / prev * 100
+	switch {
+	case pct > 0:
+		return "+" + strconv.FormatFloat(pct, 'f', 1, 64) + "%"
+	case pct < 0:
+		return "−" + strconv.FormatFloat(-pct, 'f', 1, 64) + "%"
+	}
+	return "±0%"
+}
+
+func siteChart(r *http.Request, daily []analytics.DayPoint) lineChart {
+	pvName, uvName := tr(r, "analytics.top.col.pv"), tr(r, "analytics.daily.col.uv")
+	days := make([]string, len(daily))
+	titles := make([]string, len(daily))
+	pv := make([]int64, len(daily))
+	uv := make([]int64, len(daily))
+	for i, d := range daily {
+		days[i], pv[i], uv[i] = d.Day, d.Views, d.Visitors
+		titles[i] = fmt.Sprintf("%s  %s %d / %s %d", d.Day, pvName, d.Views, uvName, d.Visitors)
+	}
+	return buildLineChart(tr(r, "analytics.daily.heading"), days, titles, []chartSeries{
+		{Name: pvName, Values: pv},
+		{Name: uvName, Values: uv},
+	})
+}
+
+// ---- per entry ----
+
+type analyticsEntryData struct {
+	pageBase
+	EntryID     int64
+	EntryTitle  string
+	CurrentDays int
+	Windows     []analyticsWindow
+	Views       int64
+	Daily       []analytics.DayPoint
+	Chart       lineChart
+	Sources     []analytics.ClassCount
+	SourceTotal int64
+	Values      *analytics.EntrySources
+	// ValuesSinceLabel is set when the host and utm_source tables cover less
+	// than the window because older raw rows are past retention.
+	ValuesSinceLabel string
+}
+
+func (h *Handler) analyticsEntry(w http.ResponseWriter, r *http.Request) {
+	if h.Analytics == nil {
+		http.NotFound(w, r)
+		return
+	}
+	id, ok := parsePositiveID(r, "id")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	ctx := r.Context()
+	data := analyticsEntryData{
+		pageBase: pageBase{
+			ActiveMenu: "analytics",
+			CSRFToken:  csrf.Token(ctx),
+			User:       session.UserFrom(ctx),
+		},
+		EntryID:     id,
+		CurrentDays: analyticsDays(r),
+		Windows:     localizedAnalyticsWindows(r),
+	}
+	data.EntryTitle = h.entryTitle(r, id)
+	data.Title = data.EntryTitle + " | " + tr(r, "analytics.title")
+	since := analyticsSince(data.CurrentDays)
+
+	daily, err := h.Analytics.EntryDailyViews(ctx, id, since)
+	if err != nil {
+		log.Printf("admin.analytics: entry %d daily: %v", id, err)
+		http.Error(w, "failed to load analytics", http.StatusInternalServerError)
+		return
+	}
+	data.Daily = daily
+	pvName := tr(r, "analytics.top.col.pv")
+	days := make([]string, len(daily))
+	titles := make([]string, len(daily))
+	pv := make([]int64, len(daily))
+	for i, d := range daily {
+		days[i], pv[i] = d.Day, d.Views
+		titles[i] = fmt.Sprintf("%s  %s %d", d.Day, pvName, d.Views)
+		data.Views += d.Views
+	}
+	data.Chart = buildLineChart(tr(r, "analytics.entry.chart"), days, titles, []chartSeries{{Name: pvName, Values: pv}})
+
+	if sources, err := h.Analytics.EntrySourceBreakdown(ctx, id, since); err != nil {
+		log.Printf("admin.analytics: entry %d sources: %v", id, err)
+	} else {
+		data.Sources, data.SourceTotal = sources, sumClassViews(sources)
+	}
+	if values, err := h.Analytics.EntrySourceValues(ctx, id, since, analyticsTopSources); err != nil {
+		log.Printf("admin.analytics: entry %d referrers: %v", id, err)
+	} else {
+		data.Values = values
+		// Compared by day: the retention cutoff is computed a moment after
+		// since, so with retention equal to the window it is always later.
+		if from := values.Since.Format("2006-01-02"); from != since.Format("2006-01-02") {
+			data.ValuesSinceLabel = from
+		}
+	}
+	renderMain(w, r, pageAnalyticsEntry, data)
+}
+
+// entryTitle falls back to "entry <id>" for a deleted entry, whose views
+// stay in the analytics tables.
+func (h *Handler) entryTitle(r *http.Request, id int64) string {
+	e, err := h.Store.EntryByID(r.Context(), h.wid(), id)
+	if err == nil && e.Title != "" {
+		return e.Title
+	}
+	if err != nil && !errors.Is(err, repo.ErrNotFound) {
+		log.Printf("admin.analytics: entry %d: %v", id, err)
+	}
+	return "entry " + strconv.FormatInt(id, 10)
 }
