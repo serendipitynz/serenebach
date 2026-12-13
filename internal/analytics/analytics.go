@@ -44,6 +44,7 @@ type Store struct {
 	entryResolver  EntryResolver
 	excludeRequest func(*http.Request) bool
 	siteHosts      []string
+	pathPrefixes   []string
 	loc            *time.Location
 	returned       returnedCache
 	rollUpMu       sync.Mutex
@@ -122,6 +123,21 @@ func (s *Store) WithRequestExclusion(exclude func(*http.Request) bool) *Store {
 // the site rather than an inflow.
 func (s *Store) WithSiteHosts(hosts []string) *Store {
 	s.siteHosts = hosts
+	return s
+}
+
+// WithSitePathPrefixes sets the URL path prefixes the weblog is served
+// under (the base path, the path part of weblogs.base_url). A beacon
+// reports the browser's location, which carries them; the middleware
+// records paths with them already stripped.
+func (s *Store) WithSitePathPrefixes(prefixes []string) *Store {
+	s.pathPrefixes = nil
+	for _, p := range prefixes {
+		p = strings.TrimRight(p, "/")
+		if p != "" {
+			s.pathPrefixes = append(s.pathPrefixes, p)
+		}
+	}
 	return s
 }
 
