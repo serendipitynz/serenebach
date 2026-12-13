@@ -49,6 +49,7 @@ var entrySortColumns = []struct {
 func (h *Handler) mountEntries(r chi.Router) {
 	r.Get("/entries", h.entryList)
 	r.Get("/entries/new", h.entryNewForm)
+	r.Post("/entries/bulk", h.entryBulk)
 	r.Post("/entries/new", h.entryCreate)
 	r.Get("/entries/{id}/edit", h.entryEditForm)
 	r.Post("/entries/{id}/edit", h.entryUpdate)
@@ -119,12 +120,17 @@ type entryRow struct {
 
 type entriesListPageData struct {
 	pageBase
-	Entries    []entryRow
-	Flash      string
+	Entries []entryRow
+	Flash   string
+	// Bulk is the outcome of the bulk action that redirected here.
+	Bulk       entryBulkResult
 	Search     string
+	SortKey    string
+	SortDir    string
 	SortLinks  map[string]sortLink
 	Pager      pagerView
 	TotalCount int64
+	Categories []domain.Category
 }
 
 func (h *Handler) entryList(w http.ResponseWriter, r *http.Request) {
@@ -198,6 +204,11 @@ func (h *Handler) entryList(w http.ResponseWriter, r *http.Request) {
 	}
 	prev, next := pagerNeighbours(page, totalPages)
 
+	allCats, err := h.Store.AllCategories(r.Context(), h.wid())
+	if err != nil {
+		log.Printf("admin.entryList: all categories: %v", err)
+	}
+
 	renderMain(w, r, pageEntriesList, entriesListPageData{
 		pageBase: pageBase{
 			Title:      tr(r, "entries.list.title"),
@@ -207,7 +218,10 @@ func (h *Handler) entryList(w http.ResponseWriter, r *http.Request) {
 		},
 		Entries:   rows,
 		Flash:     q.Get("ok"),
+		Bulk:      parseEntryBulkResult(q),
 		Search:    search,
+		SortKey:   state.SortKey,
+		SortDir:   state.SortDir,
 		SortLinks: sortLinks,
 		Pager: pagerView{
 			Page:       page,
@@ -216,6 +230,7 @@ func (h *Handler) entryList(w http.ResponseWriter, r *http.Request) {
 			NextHref:   state.hrefPage(next),
 		},
 		TotalCount: total,
+		Categories: allCats,
 	})
 }
 

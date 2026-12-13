@@ -2,6 +2,12 @@
 <h1>{{T "entries.title"}}</h1>
 
 {{if eq .Flash "deleted"}}<p class="alert success">{{T "flash.deleted"}}</p>{{end}}
+{{if or (eq .Flash "bulk") (eq .Flash "bulk-deleted")}}
+<p class="alert success">{{if eq .Flash "bulk-deleted"}}{{Tf "entries.bulk.deleted" .Bulk.Changed}}{{else}}{{Tf "entries.bulk.done" .Bulk.Changed}}{{end}}</p>
+{{if .Bulk.Skipped}}<p class="alert warning">{{Tf "entries.bulk.skipped" .Bulk.Skipped}}</p>{{end}}
+{{if .Bulk.Failed}}<p class="alert error">{{Tf "entries.bulk.failed" .Bulk.Failed}}</p>{{end}}
+{{end}}
+{{if eq .Flash "bulk-invalid"}}<p class="alert error">{{T "entries.bulk.invalid"}}</p>{{end}}
 
 <div class="panel">
   <div class="panel-head">
@@ -17,8 +23,39 @@
   </div>
   <div class="panel-body">
     {{if .Entries}}
+    <form method="post" action="{{Root}}/admin/entries/bulk" id="entries-bulk" class="list-bulk" data-entries-bulk>
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <input type="hidden" name="q" value="{{.Search}}">
+      <input type="hidden" name="sort" value="{{.SortKey}}">
+      <input type="hidden" name="dir" value="{{.SortDir}}">
+      <input type="hidden" name="page" value="{{.Pager.Page}}">
+      <label for="entries-bulk-action">{{T "entries.bulk.label"}}</label>
+      <select name="bulk_action" id="entries-bulk-action">
+        <option value="">{{T "entries.bulk.choose"}}</option>
+        <optgroup label="{{T `entries.bulk.group.commentMode`}}">
+          <option value="comment:default">{{T "entries.bulk.commentMode.default"}}</option>
+          <option value="comment:open">{{T "comments.settings.mode.open"}}</option>
+          <option value="comment:moderated">{{T "comments.settings.mode.moderated"}}</option>
+          <option value="comment:closed">{{T "comments.settings.mode.closed"}}</option>
+        </optgroup>
+        <optgroup label="{{T `entries.bulk.group.status`}}">
+          <option value="status:1">{{T "status.published"}}</option>
+          <option value="status:0">{{T "status.draft"}}</option>
+          <option value="status:-1">{{T "status.closed"}}</option>
+        </optgroup>
+        <optgroup label="{{T `entries.bulk.group.category`}}">
+          <option value="category:-1">{{T "entries.form.category.uncategorized"}}</option>
+          {{range .Categories}}<option value="category:{{.ID}}">{{.Name}}</option>{{end}}
+        </optgroup>
+        <optgroup label="{{T `entries.bulk.group.delete`}}">
+          <option value="delete">{{T "entries.bulk.delete"}}</option>
+        </optgroup>
+      </select>
+      <button type="submit">{{T "entries.bulk.apply"}}</button>
+    </form>
     <table class="listing listing-cards listing-sortable">
       <thead><tr>
+        <th class="col-check"><input type="checkbox" data-bulk-all aria-label="{{T `entries.bulk.selectAll`}}" title="{{T `entries.bulk.selectAll`}}"></th>
         <th class="col-id col-hide-mobile"><a href="{{(index .SortLinks `id`).Href}}" class="sort-link {{(index .SortLinks `id`).Class}}">{{T "common.col.id"}}</a></th>
         <th class="col-flex-wide"><a href="{{(index .SortLinks `title`).Href}}" class="sort-link {{(index .SortLinks `title`).Class}}">{{T "common.col.title"}}</a></th>
         <th class="col-flex"><a href="{{(index .SortLinks `slug`).Href}}" class="sort-link {{(index .SortLinks `slug`).Class}}">{{T "common.col.slug"}}</a></th>
@@ -30,6 +67,7 @@
       <tbody>
       {{range .Entries}}
         <tr>
+          <td class="col-check"><input type="checkbox" name="ids" value="{{.ID}}" form="entries-bulk" data-bulk-item aria-label="{{Tf `entries.bulk.select` (or .Title (T `common.noTitle`))}}"></td>
           <td class="num col-id col-hide-mobile">{{.ID}}</td>
           <td class="col-flex-wide col-primary"><a href="{{Root}}/admin/entries/{{.ID}}/edit">{{if .Title}}{{.Title}}{{else}}{{T "common.noTitle"}}{{end}}</a></td>
           <td class="col-flex" data-label="{{T `common.col.slug`}}">{{if .Slug}}{{.Slug}}{{else}}<span class="hint">{{T "common.dash"}}</span>{{end}}</td>
