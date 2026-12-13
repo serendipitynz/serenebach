@@ -11,6 +11,7 @@ Every route the running server exposes, split between the public surface and the
 | `/entry/{key}/comment` | POST target for the comment form |
 | `/entry/{key}/like` | POST target for the like button (monotonic counter, cookie + fingerprint dedup) |
 | `/entry/{key}/stamp` | POST target for stamp reactions (`kind=heart|laugh|wow|party`) |
+| `/analytics/beacon` | POST target for the `{analytics_beacon}` script in statically rebuilt pages (form fields `u` = page URL, `r` = `document.referrer`; answers 204). Same-origin guarded like the comment form; not mounted when analytics is disabled |
 | `/category/{key}/` | Entries in one category. `{key}` is the category's slug when one is set; otherwise the numeric id. A hit on the id-form 301s to the slug surface, mirroring the entry route |
 | `/tag/{slug}/` | Entries carrying one tag (tags are author-assigned; see admin tag management) |
 | `/archive/{year}/` | Year archive |
