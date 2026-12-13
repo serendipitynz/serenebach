@@ -21,6 +21,7 @@ import { initImagePicker } from './modules/features/image-picker.js';
 import { initAceEditors, setAIButtonCallback } from './modules/features/ace-editor.js';
 import { runAceAI, initAISuggestButtons, initAITestButton } from './modules/features/ai-assist.js';
 import { initHintTooltips } from './modules/features/hint-tooltip.js';
+import { initEntryBulk } from './modules/features/entry-bulk.js';
 
 const sbT = createI18n((typeof window !== 'undefined' && window.__sbI18n) || {});
 
@@ -35,6 +36,7 @@ initUploadForms();
 initImageLibrary();
 initTemplateAssetPreview();
 initHintTooltips();
+initEntryBulk(sbT);
 
 const ace = initAceEditors();
 initImagePicker(ace.ready);
