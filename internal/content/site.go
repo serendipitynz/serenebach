@@ -4,6 +4,7 @@
 package content
 
 import (
+	"encoding/json"
 	"html"
 	"strconv"
 	"strings"
@@ -225,6 +226,11 @@ type Site struct {
 	// directly, so the dynamic / static distinction stays at the call
 	// site rather than spreading into the renderer.
 	SearchFormEnabled bool
+	// AnalyticsBeacon makes {analytics_beacon} emit the pageview script.
+	// Only the static rebuild sets it: on a dynamic render the analytics
+	// middleware already records the view, and the script would count it
+	// a second time.
+	AnalyticsBeacon bool
 	// SearchQuery is what {search_query} resolves to on the rendered
 	// page. Empty on every non-search page so imported templates can
 	// safely reference the tag in sidebar markup.
@@ -335,6 +341,30 @@ func (s Site) WithTZ(loc *time.Location) Site {
 func (s Site) WithSearchForm(enabled bool) Site {
 	s.SearchFormEnabled = enabled
 	return s
+}
+
+func (s Site) WithAnalyticsBeacon(enabled bool) Site {
+	s.AnalyticsBeacon = enabled
+	return s
+}
+
+// AnalyticsBeaconHTML is what {analytics_beacon} expands to. The script
+// posts with navigator.sendBeacon, which survives the page unloading and
+// sends a CORS-safelisted form body, so no preflight is needed; browsers
+// without it record nothing rather than fall back to a blocking request.
+func (s Site) AnalyticsBeaconHTML() string {
+	if !s.AnalyticsBeacon {
+		return ""
+	}
+	// json.Marshal escapes <, > and &, which keeps the URL from closing
+	// the script element.
+	endpoint, err := json.Marshal(s.baseURL() + "analytics/beacon")
+	if err != nil {
+		return ""
+	}
+	return `<script>(function(){if(!navigator.sendBeacon){return;}` +
+		`var d=new URLSearchParams();d.set("u",location.href);d.set("r",document.referrer);` +
+		`navigator.sendBeacon(` + string(endpoint) + `,d);})();</script>`
 }
 
 // WithSearchContext returns a copy carrying the search-results page
@@ -506,6 +536,7 @@ func (s Site) Apply(c *sbtemplate.Context) {
 	c.Tag("search_query", s.SearchQuery)
 	c.Tag("search_total", s.SearchTotal)
 	c.Tag("site_parts", s.PartsURL())
+	c.TagHTML("analytics_beacon", s.AnalyticsBeaconHTML())
 	// {site_mobile} has no backing feature (mobile mode was dropped
 	// during the rewrite). {site_rsd} points at the /rsd.xml route,
 	// which exists purely to satisfy imported templates — the

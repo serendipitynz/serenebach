@@ -110,9 +110,10 @@ var differsBlocks = map[string]string{}
 // the ones that should be flagged as engine extensions rather than
 // implementations of an SB3 contract.
 var nativeTags = map[string]string{
-	"search_query": "Serene Bach native — search-result page only",
-	"search_total": "Serene Bach native — search-result page only",
-	"search_url":   "Serene Bach native — /search action URL",
+	"analytics_beacon": "Serene Bach native — pageview script, emitted on static rebuilds only",
+	"search_query":     "Serene Bach native — search-result page only",
+	"search_total":     "Serene Bach native — search-result page only",
+	"search_url":       "Serene Bach native — /search action URL",
 }
 
 var nativeBlocks = map[string]string{

@@ -1195,3 +1195,31 @@ func TestRebuildPrevNextTiebreakAndHiddenSkip(t *testing.T) {
 
 // silence unused import lint when test-only helpers drift
 var _ = sql.Open
+
+func TestBuildEmitsAnalyticsBeaconOnlyWhenAsked(t *testing.T) {
+	a := newSeededApp(t)
+	ctx := context.Background()
+	if _, err := a.DB.ExecContext(ctx,
+		`UPDATE templates SET main_body = main_body || '\n<footer>{analytics_beacon}</footer>' WHERE is_active = 1`); err != nil {
+		t.Fatalf("update template: %v", err)
+	}
+
+	for _, enabled := range []bool{true, false} {
+		out := filepath.Join(t.TempDir(), "public")
+		if _, err := rebuild.Build(ctx, a.Store, rebuild.Options{OutDir: out, WID: 1, AnalyticsBeacon: enabled}); err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		for _, page := range []string{"index.html", filepath.Join("entry", "1", "index.html")} {
+			body, err := os.ReadFile(filepath.Join(out, page))
+			if err != nil {
+				t.Fatalf("read %s: %v", page, err)
+			}
+			if got := strings.Contains(string(body), "navigator.sendBeacon("); got != enabled {
+				t.Errorf("AnalyticsBeacon=%v: %s has the beacon script = %v", enabled, page, got)
+			}
+			if strings.Contains(string(body), "{analytics_beacon}") {
+				t.Errorf("AnalyticsBeacon=%v: %s leaks the raw tag", enabled, page)
+			}
+		}
+	}
+}

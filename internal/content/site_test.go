@@ -61,3 +61,32 @@ func TestSiteApplyCustomTagsDoNotEscapeHTML(t *testing.T) {
 		t.Errorf("custom tag value was escaped; got: %q", out)
 	}
 }
+
+func TestSiteAnalyticsBeacon(t *testing.T) {
+	t.Parallel()
+
+	render := func(site Site) string {
+		t.Helper()
+		parsed, err := sbtemplate.Parse(`<body>{analytics_beacon}</body>`, sbtemplate.DefaultCallback)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		c := parsed.New()
+		site.Apply(c)
+		return c.Render()
+	}
+
+	if got := strings.TrimSpace(render(NewSite(domain.Weblog{}))); got != `<body></body>` {
+		t.Errorf("dynamic render = %q, want the tag to expand to nothing", got)
+	}
+
+	sub := render(NewSite(domain.Weblog{}).WithBasePath("/sb4").WithAnalyticsBeacon(true))
+	if !strings.Contains(sub, `navigator.sendBeacon("/sb4/analytics/beacon",d)`) {
+		t.Errorf("static render under a base path = %q, want it to post to /sb4/analytics/beacon", sub)
+	}
+
+	hostile := render(NewSite(domain.Weblog{BaseURL: `https://example.com/</script><b>`}).WithAnalyticsBeacon(true))
+	if strings.Count(hostile, "</script>") != 1 || strings.Contains(hostile, "<b>") {
+		t.Errorf("BaseURL escaped the script element: %q", hostile)
+	}
+}

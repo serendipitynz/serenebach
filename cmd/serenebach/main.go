@@ -400,13 +400,14 @@ func runBuild(a *app.App, subArgs []string) {
 	_ = fs.Parse(subArgs)
 
 	rep, err := rebuild.Build(context.Background(), a.Store, rebuild.Options{
-		OutDir:         *out,
-		WID:            app.DefaultWID,
-		EntryListLimit: *limit,
-		BasePath:       a.Config.BasePath,
-		ImageDir:       a.Config.ImageDir,
-		TemplateDir:    a.Config.TemplateDir,
-		TZ:             a.Config.TZ,
+		OutDir:          *out,
+		WID:             app.DefaultWID,
+		EntryListLimit:  *limit,
+		BasePath:        a.Config.BasePath,
+		ImageDir:        a.Config.ImageDir,
+		TemplateDir:     a.Config.TemplateDir,
+		TZ:              a.Config.TZ,
+		AnalyticsBeacon: a.Analytics != nil,
 	})
 	if err != nil {
 		log.Fatalf("build: %v", err)
