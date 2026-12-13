@@ -171,7 +171,7 @@
 <div class="panel">
   <div class="panel-head"><h2>{{T "analytics.daily.table"}}</h2></div>
   <div class="panel-body">
-    {{if .Chart.Empty}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{else}}
+    {{if not .HasDaily}}<p class="hint">{{T "analytics.top.empty.label"}}</p>{{else}}
     <table class="listing">
       <thead><tr>
         <th>{{T "analytics.daily.col.day"}}</th>

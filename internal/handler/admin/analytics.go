@@ -61,12 +61,15 @@ type analyticsPageData struct {
 	Daily              []analytics.DayPoint
 	Chart              lineChart
 	Compare            periodComparison
-	Agents             []analytics.ClassCount
-	AgentTotal         int64
-	Sources            []analytics.ClassCount
-	SourceTotal        int64
-	Referrers          []analytics.SourceCount
-	UTMSources         []analytics.SourceCount
+	// HasDaily is true when any day has views of any class: the chart
+	// draws readers only, but the table also lists crawler views.
+	HasDaily    bool
+	Agents      []analytics.ClassCount
+	AgentTotal  int64
+	Sources     []analytics.ClassCount
+	SourceTotal int64
+	Referrers   []analytics.SourceCount
+	UTMSources  []analytics.SourceCount
 }
 
 // analyticsTopSources is how many hosts / utm_source values the inflow
@@ -133,6 +136,12 @@ func (h *Handler) analyticsHome(w http.ResponseWriter, r *http.Request) {
 	} else {
 		data.Daily = daily
 		data.Chart = siteChart(r, daily)
+		for _, d := range daily {
+			if d.Views > 0 || d.BotViews > 0 {
+				data.HasDaily = true
+				break
+			}
+		}
 	}
 	if cmp, err := h.Analytics.ComparePeriods(r.Context(), since); err != nil {
 		log.Printf("admin.analytics: compare: %v", err)
