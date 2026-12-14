@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestAdminEntriesBulkRequiresCSRFToken(t *testing.T) {
@@ -96,7 +95,7 @@ func TestAdminEntriesBulkDispatchesWebhooksPerEntry(t *testing.T) {
 	post("status:1", "1", "2")
 	post("delete", "1")
 
-	got := collector.waitFor(2, 2*time.Second)
+	got := collector.waitFor(2, webhookDeliveryWait)
 	events := make([]string, 0, len(got))
 	for _, p := range got {
 		data, _ := p["data"].(map[string]any)
@@ -110,7 +109,7 @@ func TestAdminEntriesBulkDispatchesWebhooksPerEntry(t *testing.T) {
 	}
 
 	post("comment:closed", "2")
-	got = collector.waitFor(3, 2*time.Second)
+	got = collector.waitFor(3, webhookDeliveryWait)
 	if len(got) != 3 || got[2]["event"] != "entry.updated" {
 		t.Errorf("after comment change on a published entry, want a third delivery entry.updated; got %v", got)
 	}

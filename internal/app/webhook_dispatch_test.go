@@ -43,7 +43,7 @@ func TestFlatPayloadFormatDispatch(t *testing.T) {
 		t.Fatalf("create entry status = %d; body:\n%s", w.Code, w.Body.String())
 	}
 
-	received := collector.waitFor(1, 2*time.Second)
+	received := collector.waitFor(1, webhookDeliveryWait)
 	if len(received) == 0 {
 		t.Fatalf("no webhook payload received")
 	}
@@ -72,6 +72,14 @@ func (c *webhookPayloadCollector) handle(w http.ResponseWriter, r *http.Request)
 	}
 	w.WriteHeader(http.StatusOK)
 }
+
+// webhookDeliveryWait bounds how long a test waits for an async
+// delivery. Each delivery persists its log row before posting, and that
+// INSERT may sit in SQLite's busy wait (busy_timeout 5000) while other
+// writers hold the lock; under a loaded full `go test ./...` run that
+// has exceeded 2s. Waits return as soon as the delivery lands, so the
+// generous ceiling only costs time when a test is already failing.
+const webhookDeliveryWait = 30 * time.Second
 
 // waitFor blocks until at least n payloads have been received or the
 // timeout fires, then returns a snapshot of the slice.
@@ -194,7 +202,7 @@ func TestCommentApproveDispatchUsesApprovedStatus(t *testing.T) {
 	// DispatchOne is synchronous; the entry/Update path through
 	// commentSetStatus uses async dispatch in server mode, so wait for
 	// the goroutine to land. Poll briefly.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(webhookDeliveryWait)
 	for {
 		mu.Lock()
 		n := len(received)
