@@ -2237,6 +2237,13 @@ dl.kv dd { margin: 0; word-break: break-word; white-space: pre-wrap; }
      improves the feel on iPhone. */
   input, select, textarea { font-size: 16px; }
 
+  /* The search form takes its own row under the heading: beside it, the
+     input's desktop min-width pushes the button past the clipped edge. */
+  .panel-head:has(> .list-search) { flex-wrap: wrap; gap: 0.5rem; }
+  .list-search { order: 1; flex: 1 0 100%; min-width: 0; margin: 0; }
+  .list-search input[type="search"] { flex: 1; min-width: 0; }
+  .list-search button, .list-search-clear { flex-shrink: 0; white-space: nowrap; }
+
   /* Tabbar: wrap multi-tab rows instead of forcing horizontal overflow,
      and tighten the padding so three tabs fit on a 375px viewport. */
   .tabbar { flex-wrap: wrap; gap: 0.25rem; }
