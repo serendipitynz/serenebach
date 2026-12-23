@@ -29,9 +29,9 @@
       <tbody>
       {{range .Pages}}
         <tr>
-          <td class="col-flex-wide col-primary"><a href="{{Root}}/admin/pages/{{.ID}}/edit">{{if .Title}}{{.Title}}{{else}}{{T "common.noTitle"}}{{end}}</a></td>
-          <td class="col-flex" data-label="{{T `pages.col.path`}}"><a href="{{Root}}{{.Slug}}" target="_blank" rel="noopener">{{.Slug}}</a></td>
-          <td class="col-flex" data-label="{{T `pages.col.template`}}">{{if .TemplateName}}{{.TemplateName}}{{else}}{{T "pages.template.active"}}{{end}}</td>
+          <td class="col-flex-wide col-primary" title="{{.Title}}"><a href="{{Root}}/admin/pages/{{.ID}}/edit">{{if .Title}}{{.Title}}{{else}}{{T "common.noTitle"}}{{end}}</a></td>
+          <td class="col-flex" data-label="{{T `pages.col.path`}}" title="{{.Slug}}"><a href="{{Root}}{{.Slug}}" target="_blank" rel="noopener">{{.Slug}}</a></td>
+          <td class="col-flex" data-label="{{T `pages.col.template`}}" title="{{.TemplateName}}">{{if .TemplateName}}{{.TemplateName}}{{else}}{{T "pages.template.active"}}{{end}}</td>
           <td class="col-status" data-label="{{T `common.col.status`}}"><span class="badge {{if eq .Status 1}}published{{else}}draft{{end}}">{{if eq .Status 1}}{{T "status.published"}}{{else}}{{T "status.draft"}}{{end}}</span></td>
           <td class="col-datetime" data-label="{{T `common.col.updated`}}">{{fmtDate .UpdatedAt}}</td>
           <td class="col-actions">

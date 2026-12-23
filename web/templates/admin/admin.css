@@ -502,6 +502,9 @@ form.inline { display: inline; }
 }
 .panel .panel-head h2 { margin: 0; font-size: 0.95rem; }
 .panel .panel-body { padding: 0.875rem; }
+/* .panel clips its overflow, so a table that still cannot fit has to
+   scroll or its last columns become unreachable. */
+.panel-body:has(> table.listing) { overflow-x: auto; }
 
 /* Analytics line charts (inline SVG). The two series hues are validated for
    colour-vision deficiency against each theme's surface; text stays in the
@@ -661,18 +664,32 @@ table.listing td.actions { white-space: nowrap; }
    width evenly rather than letting long display names push siblings
    into cramped single-line truncation. */
 table.listing.user-list { table-layout: fixed; }
-/* col-flex / col-flex-wide mark variable-width columns. They don't set
-   an explicit width — the browser distributes remaining space between
-   them after the fixed-width columns above. When content is long a
-   single-line overflow ellipsis kicks in. col-flex-wide still takes a
-   width hint so titles / bodies get more room than sibling flex cols. */
-.col-flex { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* col-flex / col-flex-wide mark variable-width columns. When content is
+   long a single-line overflow ellipsis kicks in. col-flex-wide takes a
+   width hint so titles / bodies get more room than sibling flex cols.
+   The max-widths are what let the ellipsis fire at all: under auto table
+   layout a nowrap cell otherwise claims its full text width, and the
+   table grows past the panel, which clips the action column. They cap
+   only that claim — col-flex-wide still stretches over the leftover
+   space through its width. */
+.col-flex {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 12rem;
+}
 .col-flex-wide {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   width: 100%;
+  min-width: 8rem;
+  max-width: 8rem;
 }
+/* Two wide columns in one row (links: name + URL) split the leftover;
+   at 100% each, the first would take all of it. */
+.col-flex-wide:has(~ .col-flex-wide),
+.col-flex-wide ~ .col-flex-wide { width: 50%; }
 
 /* Two-line clamp for body cells (comments). The clamp lives on a
    nested <div>, not the <td> itself — otherwise display:-webkit-box
@@ -2161,6 +2178,7 @@ dl.kv dd { margin: 0; word-break: break-word; white-space: pre-wrap; }
     border: none;
     width: auto !important;
     min-width: 0 !important;
+    max-width: none !important;
     text-align: left !important;
     white-space: normal;
   }
@@ -2195,6 +2213,8 @@ dl.kv dd { margin: 0; word-break: break-word; white-space: pre-wrap; }
      label already implies. */
   .col-hide-mobile { display: none !important; }
 
+  .col-flex-wide { min-width: 6rem; max-width: 6rem; }
+
   /* Touch-target baseline: 44×44 (iOS HIG) / 48dp (Material). The
      2rem desktop size is too tight for a fingertip; bumping here so
      the destructive / info / copy / preview actions aren't a
@@ -2216,6 +2236,13 @@ dl.kv dd { margin: 0; word-break: break-word; white-space: pre-wrap; }
      common form controls is a cheap one-liner that dramatically
      improves the feel on iPhone. */
   input, select, textarea { font-size: 16px; }
+
+  /* The search form takes its own row under the heading: beside it, the
+     input's desktop min-width pushes the button past the clipped edge. */
+  .panel-head:has(> .list-search) { flex-wrap: wrap; gap: 0.5rem; }
+  .list-search { order: 1; flex: 1 0 100%; min-width: 0; margin: 0; }
+  .list-search input[type="search"] { flex: 1; min-width: 0; }
+  .list-search button, .list-search-clear { flex-shrink: 0; white-space: nowrap; }
 
   /* Tabbar: wrap multi-tab rows instead of forcing horizontal overflow,
      and tighten the padding so three tabs fit on a 375px viewport. */

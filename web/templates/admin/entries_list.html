@@ -69,11 +69,11 @@
         <tr>
           <td class="col-check"><input type="checkbox" name="ids" value="{{.ID}}" form="entries-bulk" data-bulk-item aria-label="{{Tf `entries.bulk.select` (or .Title (T `common.noTitle`))}}"></td>
           <td class="num col-id col-hide-mobile">{{.ID}}</td>
-          <td class="col-flex-wide col-primary"><a href="{{Root}}/admin/entries/{{.ID}}/edit">{{if .Title}}{{.Title}}{{else}}{{T "common.noTitle"}}{{end}}</a></td>
-          <td class="col-flex" data-label="{{T `common.col.slug`}}">{{if .Slug}}{{.Slug}}{{else}}<span class="hint">{{T "common.dash"}}</span>{{end}}</td>
+          <td class="col-flex-wide col-primary" title="{{.Title}}"><a href="{{Root}}/admin/entries/{{.ID}}/edit">{{if .Title}}{{.Title}}{{else}}{{T "common.noTitle"}}{{end}}</a></td>
+          <td class="col-flex" data-label="{{T `common.col.slug`}}" title="{{.Slug}}">{{if .Slug}}{{.Slug}}{{else}}<span class="hint">{{T "common.dash"}}</span>{{end}}</td>
           <td class="col-status" data-label="{{T `common.col.status`}}"><span class="badge {{statusClass .Status}}">{{statusLabel .Status}}</span>{{if and .Pinned (eq .Status 1)}} 📌{{end}}</td>
           <td class="col-datetime" data-label="{{T `common.col.posted`}}">{{fmtDate .PostedAt}}</td>
-          <td class="col-flex" data-label="{{T `common.col.category`}}">{{if .CategoryName}}{{.CategoryName}}{{else}}<span class="hint">{{T "common.dash"}}</span>{{end}}</td>
+          <td class="col-flex" data-label="{{T `common.col.category`}}" title="{{.CategoryName}}">{{if .CategoryName}}{{.CategoryName}}{{else}}<span class="hint">{{T "common.dash"}}</span>{{end}}</td>
           <td class="col-actions">
             <a href="{{Root}}/entry/{{.ID}}/" target="_blank" rel="noopener" aria-label="{{T `common.viewPublic`}}" class="btn-icon" title="{{T `common.viewPublic`}}">↗</a>
             {{- $canDeleteEntry := $.User.CanDeleteEntry .AuthorID -}}
